@@ -1,0 +1,220 @@
+export const topics = ['All articles', 'Getting started', 'Shooting', 'Connectivity', 'Troubleshooting'] as const
+export type Topic = typeof topics[number]
+
+export interface Article {
+  id: string
+  title: string
+  category: Exclude<Topic, 'All articles'>
+  minutes: number
+  keywords: string
+  summary: string
+  steps: string[]
+  note: string
+  related: string[]
+}
+
+export const articles: Article[] = [
+  {
+    id: 'pair',
+    title: 'Pair your camera with the Focal app',
+    category: 'Connectivity',
+    minutes: 3,
+    keywords: 'pairing bluetooth connect phone mobile iphone android wireless sync',
+    summary: 'Start pairing in the Focal app. The camera uses Bluetooth to find your phone and Wi-Fi to send photos.',
+    steps: [
+      'Turn on Bluetooth and Wi-Fi on your phone. Keep the camera within arm’s reach.',
+      'On the camera, press Menu and choose Connection → Pair smartphone → New pairing. Leave the six-digit code on screen.',
+      'Open the Focal app, tap Cameras → Add camera, and allow Bluetooth or Nearby devices access when prompted.',
+      'Choose the camera with the matching code. Confirm on both screens. A solid Bluetooth symbol on the camera means the connection is ready.',
+    ],
+    note: 'If your camera is already listed on the phone but the app can’t see it, remove the old pairing on both devices before trying again.',
+    related: ['reconnect', 'transfer'],
+  },
+  {
+    id: 'setup',
+    title: 'Set up your camera for the first time',
+    category: 'Getting started',
+    minutes: 3,
+    keywords: 'first use quickstart beginner unboxing new initial start setup language clock time date',
+    summary: 'Charge the battery, insert a memory card and set the clock before you take your first photo.',
+    steps: [
+      'With the camera off, open the bottom door. Slide the battery in with the contacts facing inward until the latch catches.',
+      'Insert an unlocked SD card with the label facing the rear screen. Close the door and charge the camera over USB-C until the lamp goes out.',
+      'Turn the power switch to On. Use the rear dial to choose a language, time zone and date. Press OK after each selection.',
+      'Remove the lens cap, turn the mode dial to Auto and half-press the shutter. When the focus box turns green, press all the way down.',
+      'Press Playback to review the image. Half-press the shutter again to return to shooting.',
+    ],
+    note: 'The clock sets the timestamps used to sort photos in the Focal app. You can adjust it later under Setup → Date and time.',
+    related: ['charge', 'pair'],
+  },
+  {
+    id: 'film-recipe',
+    title: 'Create and save a film recipe',
+    category: 'Shooting',
+    minutes: 3,
+    keywords: 'film recipes custom preset simulation vintage grain color look tones black white monochrome',
+    summary: 'A film recipe saves your color, contrast and grain settings together. You can store six recipes and switch between them without editing each setting again.',
+    steps: [
+      'Turn the mode dial to P, A, S or M. Press Menu → Image quality → Film recipes and select an empty slot from C1 to C6.',
+      'Choose a base profile. For a soft daylight look, start with Classic, set Highlights to −1 and Shadows to +1, then choose Fine grain.',
+      'Press the right side of the dial to preview the effect. Choose Save as new, give the recipe a name and press OK.',
+      'Press Q → Film recipes and select the saved slot to apply it. Select Standard to switch the effect off.',
+    ],
+    note: 'The recipe changes the JPEG and the preview. Shoot RAW + JPEG to keep an unprocessed file alongside the finished image.',
+    related: ['raw', 'exposure'],
+  },
+  {
+    id: 'format',
+    title: 'Format an SD card',
+    category: 'Troubleshooting',
+    minutes: 3,
+    keywords: 'memory cards erase storage full clear initialize locked SD card error write protected formatting',
+    summary: 'Formatting prepares a memory card for the camera and permanently erases every file on it. Copy your photos to another device and check the copies first.',
+    steps: [
+      'Turn off the camera. Check that the lock switch on the side of the SD card is slid toward the metal contacts, then insert the card.',
+      'Use a charged battery. Turn on the camera and press Menu → Setup → Storage → Format card.',
+      'Check the card capacity on screen. If your files are backed up, choose Format and press OK to confirm.',
+      'Keep the card door shut and the camera on until the progress indicator disappears. Take a test photo and check it in Playback.',
+    ],
+    note: 'If the card still shows a write error, try a different unlocked card. Stop using the first card if it contains photos you still need to recover.',
+    related: ['transfer', 'card'],
+  },
+  {
+    id: 'transfer',
+    title: 'Transfer photos to your phone',
+    category: 'Connectivity',
+    minutes: 2,
+    keywords: 'download send import share pictures phone images app copy export wifi wireless mobile',
+    summary: 'Select photos in the Focal app and use the camera’s Wi-Fi network to copy them to your phone.',
+    steps: [
+      'Pair your phone and camera, then tap Cameras → Browse photos in the app.',
+      'Accept the request to join the camera’s Wi-Fi network. Stay connected even if your phone says the network has no internet.',
+      'Select the images, tap Download and choose Original or 2 MP. Grant photo library access when prompted.',
+      'Keep the app open until the last thumbnail has a check mark. Look in the Focal album on your phone.',
+    ],
+    note: 'The 2 MP option creates smaller JPEG copies for sharing. The originals stay on the camera.',
+    related: ['pair', 'reconnect'],
+  },
+  {
+    id: 'focus',
+    title: 'Fix blurry or out-of-focus photos',
+    category: 'Troubleshooting',
+    minutes: 2,
+    keywords: 'blurry blur soft focus sharp autofocus shake moving subjects fuzzy AF',
+    summary: 'Check the focus point first. If the background is sharp, the camera focused behind your subject. If everything streaks in the same direction, try a faster shutter speed.',
+    steps: [
+      'Clean the front of the lens with a lens cloth. In bright light, point at a stationary subject with a clear edge.',
+      'Choose Q → Focus mode → AF-S and place the single focus point over that edge. Half-press until the box turns green.',
+      'Switch to S and select 1/250 s. Take another frame while holding the camera with both hands.',
+      'For moving subjects, switch to AF-C, keep the shutter half-pressed to track the subject and try 1/500 s or faster.',
+    ],
+    note: 'If the focus box stays red at close range, step back and try again. A blank wall can also make it hard for the camera to find focus.',
+    related: ['exposure', 'setup'],
+  },
+  {
+    id: 'charge',
+    title: 'Charge the battery with USB-C',
+    category: 'Getting started',
+    minutes: 2,
+    keywords: 'battery power charging dead charger cable light lamp usb c turn on',
+    summary: 'Switch the camera off before connecting the USB-C cable. A steady amber lamp indicates that the battery is charging.',
+    steps: [
+      'Insert the battery and close the bottom door until it clicks. Set the power switch to Off.',
+      'Open the side cover and connect the supplied USB-C cable to the camera and a USB wall adapter.',
+      'Wait until the amber lamp goes out. Unplug the cable, turn the camera on and check the battery icon.',
+    ],
+    note: 'A blinking lamp means charging has paused. Unplug the cable, let the camera reach room temperature and reconnect it. Try a second cable if the lamp stays dark.',
+    related: ['setup', 'power'],
+  },
+  {
+    id: 'raw',
+    title: 'Choose between RAW and JPEG',
+    category: 'Shooting',
+    minutes: 2,
+    keywords: 'image quality jpg file format size raw jpeg compression editing',
+    summary: 'JPEG gives you a finished photo with the selected film recipe. RAW preserves more editing options. RAW + JPEG records both files for every frame.',
+    steps: [
+      'Turn the mode dial to P, A, S or M and press Menu → Image quality → File type.',
+      'Select JPEG Fine for ready-to-share images, RAW for editing or RAW + JPEG for both.',
+      'Press OK and check the remaining shot count. Each pair uses more card space than a single file.',
+    ],
+    note: 'Playback shows one preview for each pair. Copy both files with a card reader if you need the original RAW data on your computer.',
+    related: ['film-recipe', 'card'],
+  },
+  {
+    id: 'reconnect',
+    title: 'Reconnect a camera the app can’t find',
+    category: 'Troubleshooting',
+    minutes: 3,
+    keywords: 'pairing failed bluetooth disconnect reconnect connection phone not connecting wifi offline cannot find discover device',
+    summary: 'If a previously paired camera disappears, clear its saved connection on the phone and the camera before pairing again.',
+    steps: [
+      'Switch off airplane mode on the camera and phone. In the phone’s settings, confirm the Focal app has permission to use Bluetooth and local networks.',
+      'In the app, open Cameras, select the old camera and tap Remove. In the phone’s Bluetooth settings, choose Forget this device for the same camera.',
+      'On the camera, choose Menu → Connection → Paired devices, highlight the phone and select Remove.',
+      'Restart both devices. Open Pair smartphone → New pairing on the camera and Add camera in the app. Verify that the two codes match.',
+    ],
+    note: 'Removing a connection keeps photos on the card. If you use two phones, turn off Bluetooth on the other one while pairing.',
+    related: ['pair', 'transfer'],
+  },
+  {
+    id: 'card',
+    title: 'Choose a compatible memory card',
+    category: 'Getting started',
+    minutes: 2,
+    keywords: 'sd cards sdhc sdxc compatibility speed capacity storage memory size video v30 uhs',
+    summary: 'Focal cameras accept full-size SDHC and SDXC cards from 16 GB to 512 GB. Choose a UHS-I card rated V30 or faster for 4K video. If you need to recover photos, stop using the card.',
+    steps: [
+      'Check the capacity and speed marks on the front of the card. A 64 GB SDXC card is a convenient starting point for stills.',
+      'Turn the camera off, slide the card’s lock switch toward the contacts and insert it until it clicks.',
+      'Turn the camera on and check the frame count. Back up any existing files before formatting a card that was used in another camera.',
+    ],
+    note: 'Wait for the card activity lamp to go out before opening the bottom door. Press the card inward once to release it.',
+    related: ['format', 'raw'],
+  },
+  {
+    id: 'exposure',
+    title: 'Brighten or darken a shot',
+    category: 'Shooting',
+    minutes: 2,
+    keywords: 'exposure compensation too bright dark light low overexposed underexposed ISO shutter aperture',
+    summary: 'Use exposure compensation to change brightness without switching to full manual mode.',
+    steps: [
+      'Choose P, A or S on the mode dial. Half-press the shutter to see the current exposure.',
+      'Hold the ± button and turn the rear dial. Try +0.7 for a face against a bright window or −0.7 to preserve a sunset.',
+      'Take a test shot and press Playback, then Info to check the histogram. Reduce exposure if important highlights are flashing.',
+    ],
+    note: 'The camera remembers compensation after power-off. Return the dial to 0 when you finish.',
+    related: ['focus', 'raw'],
+  },
+  {
+    id: 'power',
+    title: 'Make the battery last longer',
+    category: 'Troubleshooting',
+    minutes: 2,
+    keywords: 'power drain battery life dies quickly sleep auto off saver display screen',
+    summary: 'Shorten the display timeout and pause background transfers between shoots to conserve battery power.',
+    steps: [
+      'Choose Menu → Setup → Power management → Auto power off and select 1 minute. Half-press the shutter to wake the camera.',
+      'Choose Display → Brightness and lower the setting by one step indoors.',
+      'Open Connection → Auto transfer and switch it off. Download selected photos manually when you need them.',
+    ],
+    note: 'If a full charge lasts only a few frames, try a second fully charged battery to isolate the problem.',
+    related: ['charge', 'transfer'],
+  },
+  {
+    id: 'remote',
+    title: 'Use your phone as a remote shutter',
+    category: 'Connectivity',
+    minutes: 2,
+    keywords: 'remote control selfie group portrait phone timer live preview wireless shoot',
+    summary: 'Frame and take a photo from your phone using Remote shooting in the Focal app.',
+    steps: [
+      'Pair your phone, place the camera on a stable surface and switch it to still photography.',
+      'In the Focal app, select Cameras → Remote shooting. Join the camera’s Wi-Fi network when prompted.',
+      'Tap a point in the live preview to focus. Tap the round shutter button once, then wait for the preview to return.',
+    ],
+    note: 'Remote shots are saved to the camera’s memory card. To keep a copy on the phone, use Browse photos → Download.',
+    related: ['pair', 'transfer'],
+  },
+]

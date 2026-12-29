@@ -1,0 +1,195 @@
+/* Guided support shares the article reader's colors and camera photograph. */
+.walk-link, .walk-nav, .walk-nav > *, .step-meta, .walk-actions, .walk-actions > div,
+.walk-panel :is(.primary,.plain), .source-link, .describe, .unclear,
+.path-list > *, .chat-paths button { display: flex; align-items: center }
+.filters:has(+ #results .walk-link) { margin-bottom: 1.5% }
+.walk-link {
+  gap: 15px; background: #f4e7da; color: var(--ink); font-size: clamp(17px, 1.43vw, 21px);
+  padding: 16px 1.8%; border-radius: 12px; margin: 0 0 2%; letter-spacing: -.025em;
+}
+.walk-link > span { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 16px }
+.walk-link small { font-size: .84em; color: #51473d }
+.walk-link > svg { color: var(--accent); width: 1.26em; height: 1.26em }
+.walk-link > svg:last-child, .path-list > * > svg:last-child { margin-left: auto }
+.reader > a.return-steps { color: var(--accent); font-size: .94em; justify-content: flex-start; gap: 10px; border: none }
+.trouble { width: 95%; margin: auto; letter-spacing: -.025em }
+.walk-nav { justify-content: space-between; padding: clamp(8px, 1.56vw, 24px) 1.7% clamp(10px, 1.4vw, 22px); font-size: clamp(16px, 1.6vw, 24px); font-weight: 580 }
+.walk-nav > * { gap: .55em; min-height: 44px }
+.walk-nav svg, .walk-panel svg { width: 1.17em; height: 1.17em }
+.walk-hero {
+  background: #f0dcca url(/focal.jpg) left 28% / 110% auto no-repeat; border-radius: clamp(14px, 1.8vw, 26px);
+  aspect-ratio: 4.33; display: flex; flex-direction: column; justify-content: center; padding: 1.5% 0 0 4.9%;
+}
+.walk-hero h1 { font-size: min(3.74vw,56px); line-height: 1.12 }
+.walk-hero p { text-wrap: balance; margin-top: .42em; font-size: min(1.79vw,26px); letter-spacing: -.025em }
+.walk-panel {
+  margin: 3.4% auto 0; width: 83.5%; border-bottom: 1px solid var(--line); padding-bottom: 2%;
+  font-size: clamp(18px, 1.65vw, 24px); scroll-margin-top: 16px;
+}
+.walk-panel:focus { outline: none }
+.walk-panel h2 { font-size: clamp(36px, 3.92vw, 58px); text-wrap: balance }
+.step-progress { display: flex; gap: 1.1% }
+.step-progress span { flex: 1; border-radius: 10px; background-color: #ddcfc2; height: clamp(8px, .88vw, 13px) }
+.step-progress .filled { background-color: var(--accent) }
+.step-meta { justify-content: space-between; margin: 1.5% 0 3.55%; font-size: .94em }
+.instruction { margin-top: .8em; font-size: 1.1em; line-height: 1.4; letter-spacing: -.025em; max-width: 73ch }
+.source-link { gap: .88em; margin: 1.25em 0 0; text-decoration: underline; text-underline-offset: .25em; width: fit-content; line-height: 1.4 }
+.walk-actions { gap: 14px 22px; justify-content: space-between; margin-top: 5.4%; flex-wrap: wrap }
+.walk-actions > div { gap: 1.5em }
+.walk-panel .primary, .walk-panel .plain, .walk-panel .ask { min-height: 46px; gap: .45em; font-weight: 560 }
+.walk-panel .primary, .walk-panel .ask {
+  border-radius: .83em; padding: .65em 1.12em; font-size: 1em; line-height: 1.2; justify-content: center;
+}
+.walk-panel .primary { color: white; background: var(--ink); transition: background .16s }
+.walk-panel .primary:disabled { opacity: .55; cursor: default }
+.walk-panel .ask { font-weight: 620 }
+
+.describe { padding: 7px 7px 7px 1em; border-radius: 18px; border: 1px solid var(--line); background: white; margin: 1em 0 }
+.describe input { font-size: .92em; width: 100%; min-width: 0; border: none; outline: none; margin-right: .55em }
+.describe:focus-within { outline: 2px solid var(--accent); outline-offset: 2px }
+.describe .primary { flex: none; font-size: .82em; border-radius: 13px }
+.unclear { font-size: .84em; gap: 1.2em }
+.path-list { margin: 1em 0 .6em }
+.path-list:last-child { margin-bottom: 0 }
+.path-list > * {
+  width: 100%; gap: 1em; padding: .89em .45em; font-weight: 620; line-height: 1.25;
+  text-align: left; border-bottom: 1px solid var(--line); min-height: 64px;
+}
+.path-list > :first-child { border-top: 1px solid var(--line) }
+.path-list:last-child > :last-child { border-bottom: none }
+.path-list small { display: block; color: var(--muted); font-size: .78em; font-weight: 430; margin-top: .24em }
+.walk-panel .tile svg { width: 57%; height: 57% }
+.extra-help { margin: 1.2em 0 }
+.solved, .caution { color: var(--accent); vertical-align: middle; margin-right: .16em }
+.precaution, .summary { margin-top: 1em; font-size: .86em; background: var(--tile); padding: 1em; border-radius: 14px; line-height: 1.5 }
+.summary summary { cursor: pointer; font-weight: 600 }
+
+.chat-paths { display: grid; gap: 8px; margin: 12px 0 }
+.chat-paths button {
+  color: var(--ink); background: var(--paper); font-family: inherit; text-align: left;
+  border: 1px solid #c7b7a8; min-height: 46px; border-radius: 12px; padding: 10px 12px;
+  font-size: 15px; line-height: 1.35; gap: 8px; font-weight: 590; justify-content: space-between;
+}
+@media (hover: hover) {
+  .walk-link:hover, .chat-paths button:hover { background-color: #f3dcc8 }
+  .walk-panel .primary:enabled:hover { background-color: #39312a }
+  .walk-nav > *:hover, .source-link:hover, .path-list > *:hover, .plain:hover, .stuck:hover { color: var(--accent) }
+}
+@media (min-width: 981px) {
+  .walk-panel:has(.step-options) { padding-bottom: 1.1% }
+  .walk-panel:has(.step-options) .walk-actions { margin-top: 4.7% }
+}
+@media (min-width: 981px) and (min-height: 821px) and (max-height: 990px) {
+  .walk-nav { padding: 6px 1.7% 14px; font-size: 20px }
+  .walk-hero { aspect-ratio: 5; padding-top: 0 }
+  .walk-panel { margin-top: 2.6%; font-size: clamp(18px, 1.55vw, 21px) }
+  .walk-panel h2 { font-size: clamp(36px, 3.55vw, 48px) }
+  .step-meta { margin-bottom: 2.8% }
+  .walk-panel:has(.step-options) .walk-actions { margin-top: 3.6% }
+}
+@media (min-width:981px) and (max-height:820px) {
+  .walk-nav { padding-block: 4px 12px; font-size: 18px }
+  .walk-hero { aspect-ratio: 5.5; padding-top: 0 }
+  .walk-panel { margin-top: 2.3%; font-size: 18px }
+  .walk-panel h2 { font-size: 40px }
+  .step-meta { margin: 10px 0 20px }
+  .walk-actions, .walk-panel:has(.step-options) .walk-actions { margin-top: 30px }
+  .source-link { margin-top: 18px }
+}
+@media (max-width:980px) {
+  .trouble { width: 100% }
+  .walk-panel { width: 90% }
+  .walk-hero h1 { font-size: 4vw }
+  .walk-hero p { font-size: 1.95vw }
+}
+@media (max-width:735px) {
+  .walk-link { margin: 0 0 22px; padding: 13px 14px; gap: 11px; font-size: 16px }
+  .walk-link small { font-size: 13px; line-height: 1.3 }
+  .filters:has(+ #results .walk-link) { margin-bottom: 12px }
+  .walk-nav { padding: 0 2px 10px }
+  .walk-hero { padding: 21px 15px; min-height: 152px; aspect-ratio: auto; background-size: auto 100%; background-position: 65% center }
+  .walk-hero h1 { font-size: clamp(23px, 6.25vw, 34px); width: 63% }
+  .walk-hero p { width: 57%; font-size: clamp(13px, 3.65vw, 17px); line-height: 1.35 }
+  .walk-panel { width: 100%; margin-top: 26px; font-size: 17px; padding: 0 3px 24px }
+  .walk-panel h2 { font-size: clamp(29px, 6.2vw, 36px) }
+  .instruction { font-size: 18px; line-height: 1.47 }
+  .source-link { font-size: 16px; gap: .6em }
+  .step-meta { margin: 10px 0 20px; font-size: 15px }
+  .walk-actions { margin-top: 26px }
+  .walk-actions > div { flex: 1; justify-content: space-between }
+  .walk-panel .ask { font-size: 16px }
+
+  .path-list > * { padding: 16px 0; gap: 12px }
+  .unclear { align-items: flex-start; flex-direction: column; gap: .8em }
+  .path-list small { font-size: 14px; line-height: 1.35 }
+}
+@media (max-width:550px) {
+  .walk-actions .primary:only-child, .walk-actions > .primary, .walk-actions > .ask { width: 100% }
+  .describe .primary span { display: none }
+  .describe .primary { padding: 10px 14px; font-size: 17px }
+  .walk-hero { background: #f0dcca url(/focal.jpg) 27% center / max(142%, 510px) auto no-repeat }
+  .walk-hero p { width: 53% }
+}
+@media (max-width:390px) {
+  .walk-hero h1 { font-size: 6vw }
+  .walk-hero p { max-width: 51% }
+  .walk-link > svg:first-child { display: none }
+}
+@media (min-width:551px) and (max-width:735px) {
+  .walk-hero { min-height: 174px; background-position: left 40%; background-size: 107% auto }
+  .walk-hero h1, .walk-hero p { width: 52% }
+}
+.step-meta button, .step-options, .step-options button, .summary summary, .step-list li, .step-list li > span {
+  display: flex;
+  align-items: center;
+}
+.step-meta button { gap: .4em; font-weight: 550; padding: .4em 0; margin: -.4em 0 }
+.step-meta button svg { width: 1em }
+.step-meta [aria-expanded=true] svg, .summary[open] summary svg { transform: rotate(180deg) }
+.step-list {
+  background: #f3ebe1; padding: .75em 1.1em; font-size: .87em; margin: 0 0 1.5em;
+  border-radius: 15px; line-height: 1.35;
+}
+.step-list li { gap: .7em; padding: .35em 0; color: var(--muted) }
+.step-list li > span { border: 1px solid var(--line); border-radius: 50%; flex: none;
+  width: 1.95em; aspect-ratio: 1; justify-content: center; font-size: .82em; font-weight: 625 }
+.step-list li[aria-current] { color: var(--ink); font-weight: 630 }
+.step-list li[aria-current] > span { background: var(--accent); color: white; border-color: var(--accent) }
+.step-list svg { color: var(--accent) }
+.step-options { justify-content: space-between; flex-wrap: wrap; gap: 0 10px; margin-top: .55em; color: var(--muted); font-size: max(14px,.78em) }
+.step-options button { gap: .4em; min-height: 44px; font-weight: 540 }
+.stuck { margin-left: auto; text-decoration: underline; text-underline-offset: .23em }
+.step-options button:hover, .step-meta button:hover { color: var(--accent) }
+.summary { padding: 0 1em }
+.summary summary { list-style: none; justify-content: space-between; gap: .5em; padding: .9em 0 }
+.summary summary::-webkit-details-marker { display: none }
+.report { border-top: 1px solid var(--line); padding: 1em 0; overflow-wrap: anywhere }
+.report h3 { line-height: 1.25; font-size: 1.18em; letter-spacing: -.03em }
+.report ol { padding: 0; margin: 0 }
+.report li { display: flex; align-items: start; gap: .7em }
+.report li svg { margin-top: .2em; color: var(--accent) }
+.report p { color: #50463d; letter-spacing: -.015em }
+.report li, .report > div, .privacy-note { margin-top: 1em }
+.privacy-note { border-top: 1px solid var(--line); padding-top: .9em; font-size: .9em }
+.share-tools { flex-wrap: wrap }
+.share-tools .copy-control { font-size: max(16px, .88em) }
+.focal-chat .chat-help { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0 5px; line-height: 1.45; color: #584f47 }
+.focal-chat .chat-help a { text-decoration: underline; color: var(--accent); text-underline-offset: 3px; padding: 6px 0; font-weight: 600 }
+.focal-chat .sources a { padding: 5px 0 }
+@media (max-width: 735px) {
+  .step-options { margin: 8px 0 -10px }
+  .walk-actions > .share-tools { flex-direction: column; flex: 1 0 100%; align-items: stretch; gap: .4em }
+  .share-tools .copy { margin: auto }
+  .walk-actions.share-actions { gap: 6px }
+  .share-actions > div:last-child { border-top: 1px solid var(--line); padding-top: .4em }
+  .walk-hero { padding-inline: 4.3% }
+  .step-meta button { min-height: 42px; margin-block: -10px }
+}
+@media (max-width: 370px) {
+  .step-options { font-size: 13px }
+  .step-options button { gap: 4px }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .step-progress span { transition: background-color .18s ease }
+  .step-list:not([hidden]), .report { animation: reveal .16s ease-out }
+}
