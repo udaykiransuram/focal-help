@@ -16,7 +16,11 @@ The [GitHub Actions workflow](../.github/workflows/ci.yml) installs locked depen
 
 ## Release checks performed locally
 
-The production build passed 39 tests. Browser checks included all nine walkthroughs, offline reloads, blocked storage, a missing assistant bundle, sign-in cancellation and layouts from 320 to 1487 pixels wide. Automated accessibility checks found no violations across ten states at two widths. Manual accessibility evaluation and physical-device testing remain separate tasks.
+The production build passed 41 tests. Browser checks included all nine walkthroughs, offline reloads, blocked storage, a missing assistant bundle, sign-in cancellation and layouts from 320 to 1487 pixels wide. Automated accessibility checks found no violations across ten states at two widths. Manual accessibility evaluation and physical-device testing remain separate tasks.
+
+### One-minute walkthrough
+
+The [demo](https://focal-help.vercel.app/demo/) shows the production interface with sample AI responses. Its [1080p MP4](../public/demo/focal.mp4) includes on-screen instructions and a separate [English caption file](../public/demo/focal.vtt). The clip is 60 seconds long at 30 frames per second. All 1,800 frames decoded successfully. The chapter buttons, caption cues and app link were tested in Chrome at 320, 390 and 1366 pixels.
 
 ### Real OpenRouter account
 

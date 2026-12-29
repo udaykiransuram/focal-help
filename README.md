@@ -1,6 +1,6 @@
 # Focal Help Center
 
-[Live demo](https://focal-help.vercel.app/) · [Try troubleshooting](https://focal-help.vercel.app/#troubleshoot) · [Verification notes](docs/verification.md)
+[Open Focal](https://focal-help.vercel.app/) · [Watch the 60-second demo](https://focal-help.vercel.app/demo/) · [Try troubleshooting](https://focal-help.vercel.app/#troubleshoot) · [Verification notes](docs/verification.md)
 
 Your camera disappears from the pairing list. You find the right guide, but step two is unclear. Focal lets you ask about that exact step, check the source and pick up where you left off.
 
@@ -10,6 +10,8 @@ Built with [TensorPass AI Connect](https://github.com/tensorpass/aiconnect), Rea
   <img src="docs/desktop.png" width="73%" alt="Focal desktop search with topic filters, guided troubleshooting and popular articles">
   <img src="docs/phone.png" width="24%" alt="Mobile walkthrough showing the first connection check, a source link and the Ask AI action">
 </p>
+
+The [captioned walkthrough](https://focal-help.vercel.app/demo/) follows a battery issue from search to an offline fix. It uses the actual AI Connect interface with labeled sample replies. [A separate live OpenRouter test](docs/verification.md#real-openrouter-account) exercised all three tools.
 
 ## Try it in a minute
 

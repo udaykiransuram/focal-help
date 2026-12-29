@@ -1,0 +1,53 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:04.100
+Focal Help Center. Battery life too short?
+A guided fix with TensorPass AI Connect.
+
+00:00:04.100 --> 00:00:10.100
+Search for “My camera battery runs out quickly.”
+Focal suggests guides and a walkthrough.
+
+00:00:10.100 --> 00:00:14.100
+Open a matching guide or choose Ask AI
+to send the same question.
+
+00:00:14.100 --> 00:00:18.850
+In this AI Connect sample response, choose
+“The battery runs out quickly.”
+
+00:00:18.850 --> 00:00:23.150
+Step 1. Set the camera to go to sleep
+after one minute, then select Next step.
+
+00:00:23.150 --> 00:00:26.850
+Step 2. Dim the display.
+Select Ask AI about this step.
+
+00:00:26.850 --> 00:00:33.100
+The sample response explains how to lower
+the brightness and links to the guide.
+
+00:00:33.100 --> 00:00:37.250
+Open “Make the battery last longer”
+to check the instructions.
+
+00:00:37.250 --> 00:00:42.050
+The walkthrough resumes on step 2
+after an offline reload.
+
+00:00:42.050 --> 00:00:46.100
+The offline hint explains that screen brightness
+and exposure are separate settings.
+
+00:00:46.100 --> 00:00:50.650
+Select “That fixed it” to finish early
+and view the two completed steps.
+
+00:00:50.650 --> 00:00:55.350
+Download a summary of the completed steps.
+Account details and chat history stay out of it.
+
+00:00:55.350 --> 00:01:00.000
+Try focal-help.vercel.app.
+Source at github.com/udaykiransuram/focal-help.
