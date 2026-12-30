@@ -1,0 +1,26 @@
+.pair-code {
+  display: grid; justify-items: center; text-align: center; gap: 12px;
+  grid-template-columns: minmax(0, 1fr); line-height: 1.45; min-width: 0;
+}
+.pair-code p { max-width: 34ch; margin: 0 }
+.pair-code canvas {
+  display: block; width: min(100%, 264px); height: auto; aspect-ratio: 1;
+  image-rendering: pixelated; border-radius: 12px; background: #fff;
+  box-shadow: 0 0 0 1px #21130a1c;
+}
+.pair-code .pair-actions {
+  display: flex; align-items: center; justify-content: center; flex-wrap: wrap;
+  gap: 4px 18px; font-size: 14px; max-width: 100%;
+}
+.pair-code [role=timer] {
+  display: inline-flex; gap: 5px; align-items: center;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.pair-code .copy { color: var(--accent); font-weight: 650; min-height: 44px; margin: auto }
+.pair-code .copy-control { max-width: 100% }
+.pair-code .manual-copy {
+  position: static; margin: 4px auto; box-shadow: none; width: 100%; max-width: 300px;
+  color: var(--ink); text-align: left; font-size: 16px;
+}
+.pair-code .manual-copy textarea { width: 100%; min-height: 9em; overflow-wrap: anywhere }
+.pair-code .pair-privacy { color: var(--muted); font-size: 14px; text-wrap: pretty }

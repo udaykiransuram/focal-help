@@ -1,4 +1,4 @@
-import { Component, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Component, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   ArrowLeft, ArrowRight, BatteryCharging, BatteryMedium, Bookmark, Camera, CardSim, ChevronDown,
@@ -20,6 +20,14 @@ import './styles.css'
 
 if (import.meta.env.PROD) startMonitoring()
 const returning = await handleSignInReturn()
+const Remote = lazy(() => import('./remote/Remote.tsx').catch(() => ({
+  default: () => <section className="reader" role="alert">
+    <h1>Camera remote needs a connection</h1>
+    <p className="lead">Reconnect to the internet and reload to pair your devices.</p>
+    <button className="ask" onClick={() => location.reload()}>Reload page</button>
+    <a href="#">Return to help center</a>
+  </section>,
+})))
 const topicIcons = [LayoutGrid, Rocket, Camera, Wifi, Wrench]
 const articleIcons: Record<string, LucideIcon> = {
   pair: Smartphone, setup: Rocket, 'film-recipe': SlidersHorizontal, format: CardSim,
@@ -133,6 +141,7 @@ function Reader(props: BookmarkProps & {ask: () => void, back: () => void, progr
     </div>
     <h1>{article.title}</h1>
     <p className="lead">{article.summary}</p>
+    {article.id==='remote' && <a className="return-steps" href="#remote">Open camera remote <ArrowRight/></a>}
     {guideFor(article.id) && !resume && <a className="return-steps" href={'#troubleshoot/' + article.id}>
       Guide me step by step<ArrowRight/></a>}
     <ol>{article.steps.map(step => <li key={step}>{step}</li>)}</ol>
@@ -149,6 +158,7 @@ function App() {
   const [hash, setHash] = useState(location.hash)
   const article = articles.find(a => hash === '#guide/' + a.id)
   const guided = guidedPage(hash)
+  const remote = hash === '#remote' || hash.startsWith('#remote/')
   const [progress, setProgress] = useState(() => {
     const savedProgress = loadProgress()
     const id = hash.split('/')[1]
@@ -165,6 +175,7 @@ function App() {
   const [canResume, setCanResume] = useState(true)
   const lastArticle = useRef<string | null>(null)
   const main = useRef<HTMLElement>(null)
+  const protectAlbum = useRef<((next:string)=>void) | null>(null)
 
   useEffect(() => {
     if (!notice) return
@@ -189,6 +200,11 @@ function App() {
   useEffect(() => {
     function navigate() {
       const next = location.hash
+      if (protectAlbum.current) {
+        history.replaceState(null, '', '/#remote')
+        protectAlbum.current(next)
+        return
+      }
       const id = next.split('/')[1]
       if (guidedPage(next) && guideFor(id)) {
         setProgress(p => inProgress(p) && p.guide === id ? p : begin(id))
@@ -211,9 +227,9 @@ function App() {
     }
   }, [])
   useEffect(() => {
-    const title = guided ? 'Guided troubleshooting' : article?.title
+    const title = remote ? 'Camera remote' : guided ? 'Guided troubleshooting' : article?.title
     document.title = title ? title + ' · Focal Help Center' : 'Focal Help Center'
-  }, [article, guided])
+  }, [article, guided, remote])
   useEffect(() => {
     try {
       if (progress) sessionStorage.setItem(sessionKey, JSON.stringify(progress))
@@ -227,7 +243,7 @@ function App() {
     setTopic('All articles')
     setSavedOnly(onlySaved)
     setAlpha(false)
-    if (article || guided) location.hash = ''
+    if (article || guided || remote) location.hash = ''
     window.scrollTo(0, 0)
   }
 
@@ -272,14 +288,21 @@ function App() {
       {status}
       {!canResume && guided && <p role="status" className="connection-note">Refreshing will reset your steps because this browser blocks storage.</p>}
       {volatile && <p role="status">Your browser only allows bookmarks until you reload this page.</p>}
-      {guided ? <Troubleshoot route={hash.split('/')[1] ?? ''} progress={progress} save={setProgress} ask={ask}/> :
+      {remote ? <Suspense fallback={<p className="loading" role="status">Opening camera remote…</p>}>
+        <Remote key={hash} hash={hash} ask={ask} protectAlbum={protectAlbum}/>
+      </Suspense> : guided ? <Troubleshoot route={hash.split('/')[1] ?? ''} progress={progress} save={setProgress} ask={ask}/> :
         article ? <Reader key={article.id} {...bookmark(article)} progress={progress} back={() => {location.hash = ''}}
         ask={() => ask('Walk me through the guide “' + article.title + '”. What should I watch out for?')}/> :
       <>
         <SearchHero query={query} matches={matches} savedOnly={savedOnly} change={setQuery} suggest={value => {browse(false); setQuery(value)}}/>
         <Filters topic={topic} select={setTopic}/>
         <section id="results" aria-labelledby="list-title">
-          {!savedOnly && <TroubleshootLink progress={progress} term={term}/>}
+          {!savedOnly && <div className="focal-tools">
+            <TroubleshootLink progress={progress} term={term}/>
+            {(!term || matches[0]?.id==='remote') && <a className="walk-link remote-launch" href="#remote" aria-label="Camera remote">
+              <Camera/><span><strong>Camera remote</strong><small>Pair two phones</small></span><ArrowRight/>
+            </a>}
+          </div>}
           <div className="list-bar">
             <h2 id="list-title" tabIndex={-1}>{heading}</h2>
             <label className="sort">
@@ -313,7 +336,8 @@ function App() {
     </main>
     <footer>
       Powered by <a href="https://github.com/tensorpass/aiconnect" target="_blank" rel="noreferrer">TensorPass AI Connect</a>. <Privacy/>
-      <p>Focal is a fictional camera. For your own camera, follow the manufacturer’s manual.</p>
+      <p>{remote ? 'Camera remote uses your phone’s camera. Only pair with a device you trust.' :
+        'Focal is a fictional camera. For your own camera, follow the manufacturer’s manual.'}</p>
     </footer>
     {notice && <div className="notice" role="status">
       <Bookmark size={18} fill={notice.saved ? 'currentColor' : 'none'}/>

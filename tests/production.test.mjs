@@ -12,7 +12,7 @@ test('page measurements only use broad screen names, skipping account handoffs a
   assert.equal(pageKind('#guide/pair'), '/guide')
   assert.equal(pageKind('#troubleshoot'), '/troubleshoot')
   assert.equal(pageKind('#troubleshoot/reconnect'), '/troubleshoot')
-  for (const hash of ['#tensorpass-bind=temp', '#aiconnect-draft=question', '#secret', '#guide/pair?q=test']) {
+  for (const hash of ['#tensorpass-bind=temp', '#aiconnect-draft=question', '#secret', '#remote', '#remote/join/room/key', '#guide/pair?q=test']) {
     assert.equal(pageKind(hash), null)
   }
 })
@@ -54,6 +54,8 @@ test('production headers allow the SDK transports, restrict script sources and r
   const directives = get('/(.*)', 'Content-Security-Policy').split('; ')
   assert.ok(directives.includes("script-src 'self'"))
   assert.ok(directives.includes("frame-ancestors 'none'"))
+  assert.ok(directives.includes("media-src 'self' blob:"))
+  assert.match(get('/(.*)', 'Permissions-Policy'), /^camera=\(self\), microphone=\(\)/)
   assert.ok(directives.includes("object-src 'none'"))
   assert.deepEqual(directives.find(d => d.startsWith('connect-src')).split(' ').slice(1),
     ["'self'",'https://openrouter.ai','https://plan.tensorpass.app', ...LOCAL_CONNECT_SOURCES])

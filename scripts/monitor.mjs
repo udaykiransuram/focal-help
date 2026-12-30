@@ -4,7 +4,7 @@ import {setTimeout as delay} from 'node:timers/promises'
 import {chromium} from '@playwright/test'
 
 const origin = 'https://focal-help.vercel.app'
-const stages = ['Home', 'Search', 'Guide', 'TensorPass', 'Diagnostics']
+const stages = ['Home', 'Search', 'Guide', 'TensorPass', 'Remote', 'Diagnostics']
 const failure = stage => stages.includes(stage) ? stage : 'Monitor'
 
 export async function journey(page, base = origin) {
@@ -37,6 +37,10 @@ export async function journey(page, base = origin) {
     await show(page.getByRole('button', {name:/Continue with TensorPass/}))
     await button('Close').click()
     await show(button('Step 2 of 4'))
+    stage = 'Remote'
+    await page.goto(base + '/#remote')
+    await show(button('Start camera'))
+    if (await page.getByRole('img', {name:'Pairing QR code'}).count()) throw new Error()
     if ((await page.pageErrors()).length) throw new Error()
     stage = 'Diagnostics'
     const status = await page.evaluate(async () => {

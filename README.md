@@ -1,10 +1,10 @@
 # Focal Help Center
 
-[Open Focal](https://focal-help.vercel.app/) · [Watch the 60-second demo](https://focal-help.vercel.app/demo/) · [Try troubleshooting](https://focal-help.vercel.app/#troubleshoot) · [Verification notes](docs/verification.md)
+[Open Focal](https://focal-help.vercel.app/) · [Camera remote](https://focal-help.vercel.app/#remote) · [Watch the 60-second demo](https://focal-help.vercel.app/demo/) · [Try troubleshooting](https://focal-help.vercel.app/#troubleshoot) · [Verification notes](docs/verification.md)
 
 Your camera disappears from the pairing list. You find the right guide, but step two is unclear. Focal lets you ask about that exact step, check the source and pick up where you left off.
 
-Built with [TensorPass AI Connect](https://github.com/tensorpass/aiconnect), React, TypeScript and Vite for a fictional compact camera. All 13 articles and nine guided fixes work without an AI account.
+Built with [TensorPass AI Connect](https://github.com/tensorpass/aiconnect), React, TypeScript and Vite. The troubleshooting examples use a fictional compact camera. Camera remote uses a phone’s actual camera. You can read all 13 articles, follow nine guided fixes and use the remote without an AI account.
 
 <p align="center">
   <img src="docs/desktop.png" width="73%" alt="Focal desktop search with topic filters, guided troubleshooting and popular articles">
@@ -23,6 +23,18 @@ On the live site, a [TensorPass guest session](docs/verification.md#live-tensorp
 4. Expand the summary. Copy or download it to share the checks you completed. Focal never files a ticket automatically.
 
 You can also start in **Ask AI**. Try “My battery runs out quickly. Can you help me troubleshoot?” When the model calls the troubleshooting tool, select a symptom in chat to launch the matching walkthrough.
+
+## Take a group photo with two phones
+
+Use current browsers with WebRTC on the same private Wi-Fi. Both devices need internet access for pairing and a direct connection to each other. Guest networks may isolate devices.
+
+1. On the phone taking the picture, open [Camera remote](https://focal-help.vercel.app/#remote), tap **Start camera** and allow camera access. The preview starts privately.
+2. On the controller phone, scan the QR code within two minutes, open the link and tap **Connect to camera**. Keep the invitation private.
+3. On the camera phone, enter the six digits shown on the controller. Tap **Allow control** only if you trust the device. This shares live video and enables the shutter.
+4. Keep both pages visible. Tap **Photo** on the controller or record a silent clip. Video, zoom and lens switching depend on browser and hardware support. Clips are limited to 60 seconds and 32 MB.
+5. Stop recording before tapping **End session**. Save the files under **On this camera** on the camera phone before leaving or reloading. Hiding either live page ends the session, as does the 30-minute limit.
+
+The [pairing service](api/remote.js) holds encrypted connection details for up to two minutes. Cloudflare STUN helps the phones connect. The controller can see the camera phone’s network address and record the live preview. Focal requests no microphone access. Optional **AI framing tips** send text only. The AI cannot see or operate the camera.
 
 ## How AI Connect works
 
@@ -49,13 +61,15 @@ npm run preview
 
 Use `npm run dev` for development. The production build generates [the offline cache](scripts/build-offline.mjs). On localhost or HTTPS, visit once online and let the service worker install before trying an offline reload. AI requests require an internet connection.
 
+For local pairing, use two visible browser windows on the same localhost origin. Vite runs the pairing API with an in-memory cache restricted to loopback. For two physical phones use the HTTPS deployment, which runs `/api/remote` with Vercel Runtime Cache.
+
 See [browser and load tests](docs/verification.md#repeatable-browser-checks) for the local CI commands. The [operations guide](docs/operations.md) covers the scheduled production checks, alert handling and rollback.
 
 ### Configure AI and deploy
 
 - **Sign-in** — Visitors can use AI Wallet or OpenRouter. Focal selects [OpenRouter’s free router](https://openrouter.ai/openrouter/free), so availability and responses vary.
 - **Guest answers** — Register your deployment domain in [TensorPass](https://plan.tensorpass.app/sites). Set the public `VITE_TENSORPASS_SITE_KEY` in `.env.local` for development and in the hosting environment before building. Without a [site key](https://github.com/tensorpass/aiconnect#the-site-key), the SDK warns that guest answers and TensorPass sign-in are unavailable. Never put provider secrets in a `VITE_` variable.
-- **Hosting** — Deploy the repository root with the included [Vercel configuration](vercel.json). For a new domain, update [social previews](index.html), [reporting](src/monitoring.ts) and the [error endpoint](api/client-error.js) together.
+- **Hosting** — Deploy the repository root with the included [Vercel configuration](vercel.json). For a new domain, update [social previews](index.html), [reporting](src/monitoring.ts), the [error endpoint](api/client-error.js) and the [pairing API’s allowed origin](api/remote.js) together.
 
 ## Privacy and storage
 

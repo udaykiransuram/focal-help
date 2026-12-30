@@ -1,6 +1,16 @@
 # Camera guide review
 
-**All 13 Focal guides received a documentation review. Physical testing is pending.** Focal is a fictional camera and companion app. The [Fujifilm X100VI owner’s manual](https://fujifilm-dsc.com/en/manual/x100vi/) provides a real compact camera for comparison. Focal’s menus, specifications and app screens are illustrative. Use the manual for the exact model and firmware when working with a real camera.
+**Physical testing is pending.** Twelve guides illustrate a fictional compact camera and companion app. The [Fujifilm X100VI owner’s manual](https://fujifilm-dsc.com/en/manual/x100vi/) provides a real compact camera for comparison. Use the manual for the exact model and firmware when working with a real camera. The thirteenth guide covers Focal’s [two-phone remote](https://focal-help.vercel.app/#remote), which controls the camera in a phone through its browser.
+
+## Two-phone acceptance checks
+
+Follow the [pairing instructions](../README.md#take-a-group-photo-with-two-phones) on private Wi-Fi with internet access. Use a non-personal test scene. Run once with an iPhone as the camera and Android as controller, then reverse roles. Record both phone models, OS and browser versions. Keep invitation links, QR codes, verification digits and network addresses out of test records.
+
+| Check | Expected result |
+| --- | --- |
+| Permission and approval | Denying camera access leaves the camera off. On retry, only the camera phone needs to grant the site access. The controller sees no video before approval. A wrong code blocks **Allow control**. Declining ends the request. |
+| Pairing and capture | Start a fresh session, verify the six digits and approve. Check that the controller shows motion and triggers a photo. Save and reopen it on the camera phone. Try zoom, flip and a short silent video where supported. Record unavailable controls separately. |
+| Expiry and disconnect | Try an invitation after two minutes. Expect a new pairing to be required. In a live session, hide either page or tap **End session**. Confirm that video stops and the controller loses access. |
 
 ## What the comparison changed
 
@@ -26,7 +36,6 @@ Each row links to the public example and the corresponding evidence. The final c
 | [Memory cards](https://focal-help.vercel.app/#guide/card) | [Supported cards](https://fujifilm-dsc.com/en/manual/x100vi/first_step/insert_battery_card/) cover UHS-I and V30 for video. Focal’s 16–512 GB range is illustrative. | Check the exact card against the manufacturer’s list, then verify recording and playback on spare media. |
 | [Exposure](https://focal-help.vercel.app/#guide/exposure) | [Exposure compensation](https://fujifilm-dsc.com/en/manual/x100vi/taking_photo/exposure/) uses a dedicated dial on the X100VI. | Take a baseline and a brighter frame in stable light, compare histograms and restore the previous setting. |
 | [Battery life](https://focal-help.vercel.app/#guide/power) | [Power management](https://fujifilm-dsc.com/en/manual/x100vi/menu_setup/power_management/) supports a one-minute timeout. [Network settings](https://fujifilm-dsc.com/en/manual/x100vi/connections/network_usb_menu/) cover automatic uploads. | Time the idle transition, verify wake behavior, check manual transfer and restore settings. |
-| [Remote shutter](https://focal-help.vercel.app/#guide/remote) | [Smartphone control](https://fujifilm-dsc.com/en/manual/x100vi/connections/usage_smartphone_app/) includes remote preview. Touch controls and storage destinations depend on the app. | Trigger one frame from a paired phone and confirm where the photo was saved. |
 
 ## Physical acceptance record
 

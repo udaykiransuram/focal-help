@@ -30,7 +30,7 @@ test('an isolated timeout is retried once without sending a failure alert', asyn
 })
 
 test('two failed probes fail the job with one sanitized incident annotation', async () => {
-  for (const failure of ['Home', 'Guide', 'TensorPass', 'Diagnostics', 'private visitor details']) {
+  for (const failure of ['Home', 'Guide', 'TensorPass', 'Remote', 'Diagnostics', 'private visitor details']) {
     const r = await run(['private details', failure])
     assert.equal(r.ok, false)
     assert.equal(r.calls, 2)

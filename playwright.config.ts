@@ -16,8 +16,9 @@ export default defineConfig({
   },
   projects: [
     {name: 'desktop', use: {...devices['Desktop Chrome'], channel}},
-    {name: 'iphone', use: {...devices['iPhone 13'], browserName: 'webkit'}},
-    {name: 'pixel', use: {...devices['Pixel 5'], browserName: 'chromium', channel}},
+    // The two-peer suite creates its own isolated mobile controller.
+    {name: 'iphone', testIgnore: /pairing\.spec\.ts$/, use: {...devices['iPhone 13'], browserName: 'webkit'}},
+    {name: 'pixel', testIgnore: /pairing\.spec\.ts$/, use: {...devices['Pixel 5'], browserName: 'chromium', channel}},
   ],
   webServer: {
     command: 'npm run preview -- --host 127.0.0.1 --port 4181 --strictPort',

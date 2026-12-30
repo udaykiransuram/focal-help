@@ -1,0 +1,134 @@
+import {createHash, timingSafeEqual} from 'node:crypto'
+import {getCache} from '@vercel/functions'
+
+// The relay holds opaque offers and answers only. Authorization to share a
+// camera happens between the devices, after they establish a private channel.
+const lifetime = 120_000
+const maxBody = 49_152
+const fields = {
+  create: ['op', 'room', 'owner', 'data'],
+  poll: ['op', 'room', 'owner'],
+  end: ['op', 'room', 'owner'],
+  join: ['op', 'room'],
+  answer: ['op', 'room', 'data'],
+}
+const digest = value => createHash('sha256').update(value).digest('hex')
+const encoded = (s, min, max = min) => typeof s === 'string' && s.length >= min &&
+  s.length <= max && Buffer.from(s, 'base64url').toString('base64url') === s
+
+function valid(body) {
+  if (!body || typeof body !== 'object' || typeof body.op !== 'string' || !Object.hasOwn(fields, body.op)) return false
+  const keys = fields[body.op]
+  return Object.keys(body).length === keys.length && keys.every(k => Object.hasOwn(body, k)) &&
+    encoded(body.room, 22) && (!keys.includes('owner') || encoded(body.owner, 43)) &&
+    (!keys.includes('data') || encoded(body.data, 80, 48_000))
+}
+
+// Vercel parses JSON before the handler. The local HTTP adapter supplies a stream.
+async function readBody(req) {
+  let body = req.body
+  if (body === undefined) {
+    const chunks = []
+    let bytes = 0
+    for await (const chunk of req) {
+      bytes += chunk.length
+      if (bytes > maxBody) throw new RangeError()
+      chunks.push(chunk)
+    }
+    body = Buffer.concat(chunks)
+  }
+  if (Buffer.isBuffer(body)) body = body.toString('utf8')
+  if (Buffer.byteLength(typeof body === 'string' ? body : JSON.stringify(body)) > maxBody) throw new RangeError()
+  return typeof body === 'string' ? JSON.parse(body) : body
+}
+
+export function createRemoteHandler({cache, origin, now = Date.now}) {
+  const host = new URL(origin).host
+  const writing = new Set()
+  // Avoid a remote cache write on every poll. These counters are per instance,
+  // bounded and best effort. The lower create limit also runs across the region.
+  let minute
+  const counters = new Map()
+  return async function remote(req, res) {
+    res.setHeader('Cache-Control', 'private, no-store')
+    res.setHeader('Content-Type', 'application/json; charset=utf-8')
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    function send(code, extra) {
+      res.statusCode = code
+      res.end(JSON.stringify({ok:code === 200, ...extra}))
+    }
+    if (req.method !== 'POST') {
+      res.setHeader('Allow', 'POST')
+      return send(405)
+    }
+    const h = req.headers
+    if (h.origin !== origin || h.host !== host || h['sec-fetch-site'] !== 'same-origin') return send(403)
+    if (req.url !== '/api/remote') return send(400)
+    if (!/^application\/json(?:;\s*charset=utf-8)?$/i.test(h['content-type'] || '') || h['content-encoding']) return send(415)
+    if (Number(h['content-length']) > maxBody) return send(413)
+
+    const window = Math.floor(now() / 60_000)
+    if (window !== minute) { minute = window; counters.clear() }
+    const client = digest(window + ':' + (h['x-real-ip'] || req.socket?.remoteAddress || 'unknown'))
+    const count = counters.get(client) || 0
+    if (count >= 420 || (!count && counters.size >= 8192)) return send(429)
+    counters.set(client, count + 1)
+
+    let body
+    try { body = await readBody(req) } catch (e) { return send(e instanceof RangeError ? 413 : 400) }
+    if (!valid(body)) return send(400)
+    const {op, room, data, owner} = body
+    const key = 'offer:' + digest(room)
+    // Reject simultaneous writes within one instance. The regional cache has
+    // no atomic claim primitive. The host must accept only one peer locally.
+    const write = op === 'create' || op === 'answer' || op === 'end'
+    if (write && writing.has(key)) return send(409)
+    if (write) writing.add(key)
+    try {
+      const offer = await cache.get(key)
+      if (op === 'create') {
+        if (offer) return send(409)
+        const rateKey = 'creates:' + client
+        const creates = await cache.get(rateKey) || 0
+        if (creates >= 24) return send(429)
+        await cache.set(rateKey, creates + 1, {ttl:60, name:''})
+        const record = {data, owner:digest(owner), until:now() + lifetime}
+        await cache.set(key, record, {ttl:120, name:''})
+        // A silent storage failure must not leave the owner displaying a dead QR.
+        const saved = await cache.get(key)
+        if (saved?.data !== data || saved?.owner !== record.owner) return send(503)
+        return send(200)
+      }
+      if (!offer || offer.closed) return send(404)
+      if (!Number.isSafeInteger(offer.until) || offer.until <= now()) return send(410)
+      if (owner && !timingSafeEqual(Buffer.from(digest(owner)), Buffer.from(offer.owner))) return send(404)
+      const replyKey = 'answer:' + digest(room + ':' + offer.owner)
+      const ttl = Math.ceil((offer.until - now()) / 1000)
+      if (ttl < 1) return send(410)
+      if (op === 'end') {
+        // A tombstone prevents reusing an ended invite during its original TTL.
+        await cache.set(key, {closed:true}, {ttl, name:''})
+        await cache.delete(replyKey)
+        return send(200)
+      }
+      const reply = await cache.get(replyKey)
+      const remainingMs = offer.until - now()
+      if (remainingMs <= 0) return send(410)
+      if (op === 'poll') return send(200, {data:reply ?? null})
+      if (reply) return send(409)
+      if (op === 'join') return send(200, {data:offer.data, remainingMs})
+      await cache.set(replyKey, data, {ttl:Math.ceil(remainingMs / 1000), name:''})
+      if (await cache.get(replyKey) !== data) return send(503)
+      return send(200)
+    } catch {
+      return send(503)
+    } finally {
+      if (write) writing.delete(key)
+    }
+  }
+}
+
+export default createRemoteHandler({
+  origin:'https://focal-help.vercel.app',
+  cache:getCache({namespace:'focal-remote-v1'}),
+})

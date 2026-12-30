@@ -16,13 +16,17 @@ The [GitHub Actions workflow](../.github/workflows/ci.yml) installs locked depen
 
 ## Release checks performed locally
 
-The release passed 46 Node tests and 33 Playwright checks across desktop Chromium, emulated iPhone 13 WebKit and emulated Pixel 5 Chromium. Browser checks included all nine walkthroughs, offline reloads, blocked storage, a missing assistant bundle, sign-in cancellation and layouts from 320 to 1487 pixels wide. Automated accessibility checks found no violations across ten states at two widths. Manual accessibility evaluation and physical iPhone testing remain pending.
+The camera remote build passed 73 Node tests and 44 Playwright checks across desktop Chrome, emulated iPhone 13 WebKit and emulated Pixel 5 Chrome. Browser checks included all nine walkthroughs, offline reloads, blocked storage, a missing assistant bundle, sign-in cancellation and layouts from 320 to 1487 pixels wide. Automated accessibility checks found no violations across ten states at two widths. Manual accessibility evaluation and physical iPhone testing remain pending.
+
+### Camera remote
+
+The [two-device tests](../e2e/pairing.spec.ts) decode the rendered QR code and connect two isolated browser contexts using WebRTC. A canvas supplies moving test frames. The tests check that the controller receives no video before approval, a wrong code blocks approval, and declining closes both ends. After approval they check the preview pixels, grid position, zoom, lens switching, photo and silent clip downloads, disconnection and the save-before-leaving dialog. Separate browser checks cover permission denial, invalid links and a missing remote bundle. No physical camera or AI account is needed for these tests.
 
 ### Physical Android check
 
 On release `233822b`, Chrome on a physical OnePlus 15 ran the public site at 363 × 679 CSS pixels. Touch input opened the reconnection guide. Step two survived refresh and article navigation, the extra hint returned to the same step, and the summary reflected early resolution. “Lost photos after a format” returned the card guidance without an erase suggestion.
 
-One initial five-second wait elapsed while AI Connect was opening. On retry, a guest submitted one prepared question about step one. **Review current step** returned an explanation of airplane mode and Bluetooth and local network permissions. The cited article opened and returned to the same step. No page errors or horizontal overflow appeared during the completed checks. The camera itself remains fictional.
+One initial five-second wait elapsed while AI Connect was opening. On retry, a guest submitted one prepared question about step one. **Review current step** returned an explanation of airplane mode and Bluetooth and local network permissions. The cited article opened and returned to the same step. No page errors or horizontal overflow appeared during the completed checks. This check covered the fictional compact camera guides.
 
 ### One-minute walkthrough
 
@@ -53,11 +57,11 @@ VITE_TENSORPASS_SITE_KEY=tpk_test_fixture_no_network npm run build
 npm run test:e2e
 ```
 
-Playwright starts its own local preview. A [scripted wallet](../e2e/assistant.spec.ts) exercises the real SDK without contacting an AI provider. It verifies clickable tool results, a 503 followed by explicit retry, weekly and account quotas, a stalled request and cancellation. The [browser journeys](../e2e/journeys.spec.ts) check bookmarks, privacy, search, recovery prompts, persistent progress, summary downloads and offline help. The [probe test](../e2e/monitor.spec.ts) injects a reporting outage. Only the test browser receives the fixture.
+Playwright starts its own local preview. On macOS, if bundled Chromium cannot make local peer connections, run `PLAYWRIGHT_USE_CHROME=1 npm run test:e2e` with Chrome installed. A [scripted wallet](../e2e/assistant.spec.ts) exercises the real SDK without contacting an AI provider. It verifies clickable tool results, a 503 followed by explicit retry, weekly and account quotas, a stalled request and cancellation. The [browser journeys](../e2e/journeys.spec.ts) check bookmarks, privacy, search, recovery prompts, persistent progress, summary downloads and offline help. The [probe test](../e2e/monitor.spec.ts) injects a reporting outage. Only the test browser receives the fixture.
 
 ### Local load test
 
-Run `npm run build` and then `npm run test:load`. The [test](../scripts/check-load.mjs) opens a temporary loopback preview, checks the worker version and verifies 11 resources byte for byte. It exercises a fixed traffic mix at concurrency 1, 8 and 32, validating 110 responses per level and reporting p50, p95 and p99. This measures local static delivery. No production or provider load is generated.
+Run `npm run build` and then `npm run test:load`. The [test](../scripts/check-load.mjs) opens a temporary loopback preview, checks the worker version and verifies 13 resources byte for byte. It exercises a fixed traffic mix at concurrency 1, 8 and 32, validating 130 responses per level and reporting p50, p95 and p99. This measures local static delivery. No production or provider load is generated.
 
 Read the [operations guide](operations.md) for monitoring, incident triage and physical phone checks. The [camera guide review](camera-validation.md) separates manufacturer references from physical tests.
 
@@ -67,6 +71,6 @@ Bookmarks use local storage. Walkthroughs use session storage. When storage is u
 
 The [offline worker](../scripts/sw.js) caches the public document, entry scripts, shared preloads, stylesheet, font, photo and icon. Browsers can evict this cache. Close old tabs to let an updated worker activate.
 
-On the configured production domain, [reporting](../src/monitoring.ts) groups page views into home, article and troubleshooting. It skips queries, wallet handoffs, offline visits and browsers with Do Not Track or Global Privacy Control. The [error endpoint](../api/client-error.js) accepts an empty same-origin request carrying a known error category. It logs the category without a stack trace, account data or search text. The hosting provider handles network metadata.
+On the configured production domain, [reporting](../src/monitoring.ts) groups page views into home, article and troubleshooting. It skips remote sessions, queries, wallet handoffs, offline visits and browsers with Do Not Track or Global Privacy Control. The [error endpoint](../api/client-error.js) accepts an empty same-origin request carrying a known error category. It logs the category without a stack trace, account data or search text. The hosting provider handles network metadata.
 
 For a release, check a cited answer, a targeted follow-up, the memory-card safeguard and an offline reload. In Vercel, check the build logs for the offline build ID and filter Runtime Logs for `Focal client error`. Error reporting is best effort. If needed, promote the previous working deployment in Vercel.
