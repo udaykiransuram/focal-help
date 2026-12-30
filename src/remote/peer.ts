@@ -11,7 +11,7 @@ type Events = {
   ended: (reason:string)=>void
 }
 const expired = 'Pairing timed out. Start a new session on the camera phone.'
-const disconnected = 'Connection lost. Check that both devices are on the same private Wi-Fi and try again.'
+const disconnected = 'Connection lost. Connect both devices to the same private Wi-Fi. Guest Wi-Fi, VPNs and networks that isolate devices can block the preview.'
 
 function wait(ms:number, abort:AbortSignal) {
   return new Promise<void>((resolve,reject)=>{

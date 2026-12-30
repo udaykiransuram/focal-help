@@ -114,8 +114,8 @@ async function scan(page: Page) {
   expect(code, 'The invitation should scan').toBeTruthy()
   const invite = new URL(code!.data)
   expect(invite.origin).toBe(new URL(page.url()).origin)
-  expect(invite.pathname + invite.search).toBe('/')
-  expect(invite.hash).toMatch(/^#remote\/join\/[\w-]{22}\/[\w-]{43}$/)
+  expect(invite.pathname + invite.search).toBe('/remote')
+  expect(invite.hash).toMatch(/^#join\/[\w-]{22}\/[\w-]{43}$/)
   return invite
 }
 
@@ -152,7 +152,7 @@ for (const approve of [false, true]) {
       const guest = await context.newPage()
       const hostSignals = await isolate(host, baseURL!, true)
       const guestSignals = await isolate(guest, baseURL!)
-      await host.goto('/#remote')
+      await host.goto('/remote')
       await button(host, 'Start camera').click()
       const invite = await scan(host)
       await guest.goto(invite.href)

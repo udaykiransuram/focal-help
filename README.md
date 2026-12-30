@@ -1,6 +1,6 @@
 # Focal Help Center
 
-[Open Focal](https://focal-help.vercel.app/) · [Camera remote](https://focal-help.vercel.app/#remote) · [Watch the 60-second demo](https://focal-help.vercel.app/demo/) · [Try troubleshooting](https://focal-help.vercel.app/#troubleshoot) · [Verification notes](docs/verification.md)
+[Open Focal](https://focal-help.vercel.app/) · [Camera remote](https://focal-help.vercel.app/remote) · [Watch the 60-second demo](https://focal-help.vercel.app/demo/) · [Try troubleshooting](https://focal-help.vercel.app/#troubleshoot) · [Verification notes](docs/verification.md)
 
 Your camera disappears from the pairing list. You find the right guide, but step two is unclear. Focal lets you ask about that exact step, check the source and pick up where you left off.
 
@@ -28,7 +28,7 @@ You can also start in **Ask AI**. Try “My battery runs out quickly. Can you he
 
 Use current browsers with WebRTC on the same private Wi-Fi. Both devices need internet access for pairing and a direct connection to each other. Guest networks may isolate devices.
 
-1. On the phone taking the picture, open [Camera remote](https://focal-help.vercel.app/#remote), tap **Start camera** and allow camera access. The preview starts privately.
+1. On the phone taking the picture, open [Camera remote](https://focal-help.vercel.app/remote), tap **Start camera** and allow camera access. The preview starts privately.
 2. On the controller phone, scan the QR code within two minutes, open the link and tap **Connect to camera**. Keep the invitation private.
 3. On the camera phone, enter the six digits shown on the controller. Tap **Allow control** only if you trust the device. This shares live video and enables the shutter.
 4. Keep both pages visible. Tap **Photo** on the controller or record a silent clip. Video, zoom and lens switching depend on browser and hardware support. Clips are limited to 60 seconds and 32 MB.

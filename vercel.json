@@ -4,6 +4,7 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "regions": ["iad1"],
+  "rewrites": [{"source": "/remote", "destination": "/index.html"}],
   "headers": [
     {
       "source": "/(.*)",

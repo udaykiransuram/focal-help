@@ -18,6 +18,13 @@ import Privacy from './Privacy.tsx'
 import {reportFailure, startMonitoring} from './monitoring.ts'
 import './styles.css'
 
+// Previous offline workers may return an old help center for "/". Camera
+// links use their own online entry point and join the normal hash router
+// before monitoring, sign-in handling or any third-party UI is initialized.
+if (location.pathname === '/remote' && !location.search) {
+  const suffix = location.hash ? '/' + location.hash.slice(1) : ''
+  history.replaceState(null, '', '/#remote' + suffix)
+}
 if (import.meta.env.PROD) startMonitoring()
 const returning = await handleSignInReturn()
 const Remote = lazy(() => import('./remote/Remote.tsx').catch(() => ({

@@ -28,7 +28,7 @@ async function denyCamera(page: Page, baseURL: string) {
 
 test('a malformed camera link never starts the camera or submits a pairing request', async ({page, baseURL}) => {
   const attempts = await denyCamera(page, baseURL!)
-  await page.goto('/#remote/join/invalid/short')
+  await page.goto('/remote#join/invalid/short')
   await expect(page.getByRole('alert')).toBeVisible()
   await expect(page.getByRole('button', {name:'Connect to camera'})).toHaveCount(0)
   expect(await attempts()).toEqual({signals:0, audioRequests:[]})

@@ -11,11 +11,12 @@ test('QR and clipboard links preserve every byte and keep both values in the fra
   for (const origin of [production, 'http://127.0.0.1:4181', 'http://localhost:5173', 'http://[::1]:8080']) {
     for (const base of [origin, origin + '/']) {
       const link = makePairLink(room, key, base)
-      assert.equal(link, origin + '/' + route)
+      assert.equal(link, origin + '/remote#join/' + room + '/' + key)
+      assert.deepEqual(readPairLink(origin + '/' + route), {room, key})
       assert.deepEqual(readPairLink(link), {room, key})
       const destination = new URL(link)
       destination.hash = ''
-      assert.equal(destination.href, origin + '/')
+      assert.equal(destination.href, origin + '/remote')
     }
   }
 })
@@ -42,6 +43,9 @@ test('pairing rejects credentials, queries, normalized paths and malformed or no
   ]) {
     assert.throws(() => makePairLink(room, key, base), /pairing link/)
     assert.equal(readPairLink(base + route), null)
+  }
+  for (const path of ['/remote?token=abc', '/./remote','/remote/', '/remote?', '/other']) {
+    assert.equal(readPairLink(production + path + '#join/' + room + '/' + key), null)
   }
   for (const [r, k] of [
     [room.slice(1), key], [room + 'x', key], [room, key.slice(1)], [room, key + '='],

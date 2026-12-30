@@ -3,6 +3,7 @@
 const roomPattern = /^[A-Za-z0-9_-]{21}[AQgw]$/
 const keyPattern = /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/
 const prefix = '#remote/join/'
+const direct = '#join/'
 
 function parse(value: string) {
   try { return new URL(value) } catch { return null }
@@ -25,16 +26,18 @@ export function makePairLink(room: string, key: string, base: string): string {
   if (!url || !validOrigin(url) || (base !== url.origin && base !== url.origin + '/') || !validTokens(room, key)) {
     throw new Error('Could not create a pairing link.')
   }
-  return url.origin + '/' + prefix + room + '/' + key
+  return url.origin + '/remote' + direct + room + '/' + key
 }
 
 export function readPairLink(value: string): {room: string, key: string} | null {
   if (typeof value !== 'string' || value.length > 512) return null
   const url = parse(value)
-  if (!url || !validOrigin(url) || !url.hash.startsWith(prefix)) return null
-  const [room, key] = url.hash.slice(prefix.length).split('/')
+  if (!url || !validOrigin(url)) return null
+  const route = url.pathname === '/remote' ? '/remote' + direct : '/' + prefix
+  if (!value.startsWith(url.origin + route)) return null
+  const [room, key] = value.slice(url.origin.length + route.length).split('/')
   if (!validTokens(room, key)) return null
   // Comparing the original spelling also rejects URL credentials, empty
   // queries, normalized paths, whitespace and trailing fragment components.
-  return value === url.origin + '/' + prefix + room + '/' + key ? {room, key} : null
+  return value === url.origin + route + room + '/' + key ? {room, key} : null
 }
