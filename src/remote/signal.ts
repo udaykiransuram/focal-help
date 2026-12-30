@@ -34,7 +34,7 @@ export async function unseal(link: Invite, type: 'offer'|'answer', value: string
 
 export class SignalError extends Error {}
 
-export async function signal(op: 'create'|'join'|'answer'|'poll'|'end', room: string,
+export async function signal(op: 'ice'|'create'|'join'|'answer'|'poll'|'end', room: string,
     payload: {owner?: string; data?:string}, abort?:AbortSignal) {
   const cancel = new AbortController()
   const stop = () => cancel.abort()
@@ -53,7 +53,7 @@ export async function signal(op: 'create'|'join'|'answer'|'poll'|'end', room: st
     if (res.status!==200) throw new Error()
     const result = await res.json()
     if (result?.ok!==true) throw new Error()
-    return result as {ok:true; data:string|null; remainingMs?:number}
+    return result as {ok:true; data:string|null; remainingMs?:number; iceServers?:RTCIceServer[]}
   } finally {
     clearTimeout(timer)
     abort?.removeEventListener('abort',stop)

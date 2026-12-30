@@ -2,9 +2,12 @@ import {devices, expect, test, type Page} from '@playwright/test'
 import {readFile} from 'node:fs/promises'
 import jsQR from 'jsqr'
 
-// No physical camera, live room or outside STUN/TURN server is involved. Both
-// browsers still negotiate real WebRTC and use the same API as the deployed site.
-test.use({serviceWorkers: 'block', trace: 'off', screenshot: 'off'})
+// By default both peers stay on localhost. A deliberate production check uses
+// three short-lived rooms and TURN traffic but only synthetic camera frames.
+// FOCAL_TURN_TEST=1 npm run test:e2e -- e2e/pairing.spec.ts --project=desktop
+const relay = process.env.FOCAL_TURN_TEST === '1'
+const origin = relay ? 'https://focal-help.vercel.app' : 'http://127.0.0.1:4181'
+test.use({baseURL:origin, serviceWorkers:'block', trace:'off', screenshot:'off', video:'off'})
 const button = (page: Page, name: string) => page.getByRole('button', {name, exact: true})
 const qr = (page: Page) => page.getByRole('img', {name: 'Pairing QR code'})
 const ended = (page: Page) => page.getByRole('heading', {name: 'Session ended'})
@@ -13,6 +16,7 @@ type Device = {
   requests: number
   audio: boolean
   frames: number
+  copied?: string
   zoom: number
   lens: string
   tracks: MediaStreamTrack[]
@@ -20,28 +24,37 @@ type Device = {
 }
 
 async function isolate(page: Page, baseURL: string, allowCamera = false) {
-  expect(baseURL).toBe('http://127.0.0.1:4181')
-  // Mirror the camera device's permission state for ICE discovery. The
-  // fixture below replaces getUserMedia on this origin before any page code.
-  if (allowCamera) await page.context().grantPermissions(['camera'], {origin:baseURL})
+  expect(baseURL).toBe(origin)
+  // Only local ICE discovery needs simulated permission. The deployed site
+  // never receives permission to access any physical device.
+  if (allowCamera && !relay) await page.context().grantPermissions(['camera'], {origin:baseURL})
   const signals: string[] = []
   await page.route('**/*', route => {
     const req = route.request()
     const url = new URL(req.url())
-    if (url.origin !== baseURL) return route.abort('blockedbyclient')
+    if (url.origin !== baseURL || url.pathname.startsWith('/_vercel/')) return route.abort('blockedbyclient')
     if (url.pathname === '/api/remote') signals.push(req.postData() || '')
     return route.continue()
   })
   await page.routeWebSocket('**/*', socket => socket.close())
-  await page.addInitScript(allow => {
+  await page.addInitScript(({allow, relay}) => {
     const device: Device = {requests: 0, audio: false, frames: 0, zoom: 1, lens: '', tracks: [], peers: []}
     Object.assign(window, {fixtureDevice: device})
+    // Keep both halves of a private exchange out of the system clipboard.
+    Object.defineProperty(navigator, 'clipboard', {value: {
+      writeText: async (text: string) => {device.copied = text},
+    }})
     const NativePeer = window.RTCPeerConnection
     if (NativePeer) {
+      const settings = (config: RTCConfiguration = {}): RTCConfiguration =>
+        relay ? {...config, iceTransportPolicy:'relay'} : {...config, iceServers:[]}
       window.RTCPeerConnection = class extends NativePeer {
         constructor(config?: RTCConfiguration) {
-          super({...config, iceServers: []})
+          super(settings(config))
           device.peers.push(this)
+        }
+        setConfiguration(config?: RTCConfiguration) {
+          super.setConfiguration(settings(config))
         }
       }
     }
@@ -83,8 +96,29 @@ async function isolate(page: Page, baseURL: string, allowCamera = false) {
         return stream
       },
     }})
-  }, allowCamera)
+  }, {allow:allowCamera, relay})
   return signals
+}
+
+// Inspect the selected transport on each end. Gathering an unused relay
+// candidate would not prove that the session actually went through TURN.
+// Only aggregate counts cross the browser boundary.
+async function relayCount(page: Page) {
+  return page.evaluate(async () => {
+    const {peers} = (window as Window & {fixtureDevice?:Device}).fixtureDevice!
+    let count = 0
+    for (const peer of peers) {
+      const stats = await peer.getStats()
+      for (const transport of stats.values()) {
+        if (transport.type !== 'transport' || !transport.selectedCandidatePairId) continue
+        const pair = stats.get(transport.selectedCandidatePairId)
+        const candidate = stats.get(pair?.localCandidateId)
+        if (pair?.state !== 'succeeded' || candidate?.candidateType !== 'relay') return 0
+        count++
+      }
+    }
+    return count
+  })
 }
 
 function state(page: Page) {
@@ -100,9 +134,41 @@ function state(page: Page) {
   })
 }
 
+function checkedInvite(text: string) {
+  const invite = new URL(text)
+  expect(invite.origin === origin && invite.pathname + invite.search === '/remote'
+    && /^#join\/[\w-]{22}\/[\w-]{43}$/.test(invite.hash)).toBe(true)
+  return invite
+}
+
+async function copy(page: Page, name: 'Copy link' | 'Copy code') {
+  await button(page, name).click({timeout: relay ? 35_000 : 15_000})
+  return page.evaluate(() => {
+    const {fixtureDevice} = window as Window & {fixtureDevice?:Device}
+    const text = fixtureDevice!.copied
+    delete fixtureDevice!.copied
+    return text ?? ''
+  })
+}
+
+// Simulate switching to a messaging app and back without sending anything.
+async function brieflyBackground(page: Page) {
+  await page.evaluate(async () => {
+    Object.defineProperties(document, {
+      hidden: {configurable:true, value:true},
+      visibilityState: {configurable:true, value:'hidden'},
+    })
+    document.dispatchEvent(new Event('visibilitychange'))
+    await new Promise(resolve => setTimeout(resolve, 150))
+    Reflect.deleteProperty(document, 'hidden')
+    Reflect.deleteProperty(document, 'visibilityState')
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+}
+
 // Read the rendered pixels rather than trusting a link in React state.
 async function scan(page: Page) {
-  await expect(qr(page)).toBeVisible({timeout: 15_000})
+  await expect(qr(page)).toBeVisible({timeout: relay ? 35_000 : 15_000})
   const {width, height, bytes} = await qr(page).evaluate((canvas: HTMLCanvasElement) => {
     const {width, height} = canvas
     const {data} = canvas.getContext('2d')!.getImageData(0, 0, width, height)
@@ -111,12 +177,8 @@ async function scan(page: Page) {
     return {width, height, bytes:btoa(binary)}
   })
   const code = jsQR(new Uint8ClampedArray(Buffer.from(bytes, 'base64')), width, height)
-  expect(code, 'The invitation should scan').toBeTruthy()
-  const invite = new URL(code!.data)
-  expect(invite.origin).toBe(new URL(page.url()).origin)
-  expect(invite.pathname + invite.search).toBe('/remote')
-  expect(invite.hash).toMatch(/^#join\/[\w-]{22}\/[\w-]{43}$/)
-  return invite
+  expect(Boolean(code), 'The invitation should scan').toBe(true)
+  return checkedInvite(code!.data)
 }
 
 async function previewColor(page: Page) {
@@ -143,54 +205,96 @@ async function save(page: Page, name: string) {
   return bytes
 }
 
-for (const approve of [false, true]) {
-  test(approve ? 'QR handshake, live mobile preview, zoom, lens switch, photo, video and teardown'
-    : 'declining a controller never sends any camera track', async ({page:host, browser, baseURL}) => {
-    test.setTimeout(60_000)
+for (const scenario of ['decline', 'qr', 'link'] as const) {
+  const byLink = scenario === 'link'
+  const approve = scenario !== 'decline'
+  const title = byLink ? 'Invite by link, switch apps before approval, then open camera, use live controls and disconnect'
+    : approve ? 'QR handshake, live mobile preview, zoom, lens switch, photo, video and teardown'
+    : 'declining a controller never sends any camera track'
+  test((relay ? 'production TURN · ' : '') + title, async ({page:host, browser, baseURL}) => {
+    test.setTimeout(relay ? 150_000 : 60_000)
+    if (process.env.DEBUG || process.env.PWDEBUG) throw new Error('Disable browser debug logging for the pairing check.')
+    // Avoid Playwright attaching the pairing code in an error-context file.
+    process.env.PLAYWRIGHT_NO_COPY_PROMPT = '1'
+    let stage = 'initialization'
     const context = await browser.newContext({...devices['Pixel 5'], serviceWorkers:'block'})
     try {
       const guest = await context.newPage()
       const hostSignals = await isolate(host, baseURL!, true)
       const guestSignals = await isolate(guest, baseURL!)
+      stage = byLink ? 'private link generation and copy' : 'camera startup and QR generation'
       await host.goto('/remote')
-      await button(host, 'Start camera').click()
-      const invite = await scan(host)
+      await button(host, byLink ? 'Invite by link' : 'Start camera').click()
+      const invite = byLink ? checkedInvite(await copy(host, 'Copy link')) : await scan(host)
+      if (byLink) {
+        stage = 'sending the invitation with the camera off'
+        await brieflyBackground(host)
+        expect(await state(host)).toMatchObject({requests:0, live:0, sending:false})
+      }
+      stage = 'joining the camera'
       await guest.goto(invite.href)
       await expect(button(guest, 'Connect to camera')).toBeVisible()
-      expect(guestSignals).toEqual([])
+      expect(guestSignals.length).toBe(0)
       await button(guest, 'Connect to camera').tap()
+      stage = 'waiting for the controller code'
       const shown = guest.getByTestId('pair-code')
-      await expect(shown).toHaveText(/^(?:\d\s*){6}$/, {timeout:15_000})
-      const code = (await shown.innerText()).replace(/\s/g, '')
+      await expect(shown).toHaveText(/^(?:\d\s*){6}$/, {timeout:relay ? 45_000 : 15_000})
+      if (relay) {
+        stage = 'relay selection'
+        for (const signals of [hostSignals, guestSignals]) {
+          expect(signals.some(raw => JSON.parse(raw).op === 'ice')).toBe(true)
+        }
+        for (const page of [host, guest]) await expect.poll(() => relayCount(page)).toBeGreaterThan(0)
+        console.log('Selected relay transports per endpoint', await relayCount(host), await relayCount(guest))
+      }
+      stage = 'exchanging the controller code'
+      const digits = (await shown.innerText()).replace(/\s/g, '')
+      const code = byLink ? await copy(guest, 'Copy code') : digits
+      if (byLink) {
+        expect(code === digits).toBe(true)
+        await Promise.all([brieflyBackground(guest), brieflyBackground(host)])
+      }
+      stage = 'approval checks'
       const input = host.getByLabel('Controller code', {exact:true})
       await input.fill(code === '000000' ? '111111' : '000000')
       await expect(button(host, 'Allow control')).toBeDisabled()
-      expect(await state(host)).toMatchObject({audio:false, live:1, sending:false})
+      expect(await state(host)).toMatchObject({audio:false, requests:byLink ? 0 : 1, live:byLink ? 0 : 1, sending:false})
       expect(await state(guest)).toMatchObject({requests:0, live:0})
       const key = invite.hash.split('/').at(-1)!
       for (const signal of [...hostSignals, ...guestSignals]) {
         expect(signal.includes(key)).toBe(false)
-        expect(signal).not.toMatch(/a=candidate:|a=fingerprint:|a=ice-pwd:|m=video /)
+        expect(/a=candidate:|a=fingerprint:|a=ice-pwd:|m=video /.test(signal)).toBe(false)
       }
       if (!approve) {
+        stage = 'declining control'
         await button(host, 'Decline').click()
       } else {
         await input.fill(code)
+        await expect(button(host, 'Allow control')).toBeEnabled()
+        if (byLink) expect(await state(host)).toMatchObject({requests:0, live:0, sending:false})
+        stage = 'opening the approved live preview'
         await button(host, 'Allow control').click()
         await expect.poll(() => previewColor(guest), {timeout:10_000}).toBe('red')
+        expect(await state(host)).toMatchObject({requests:1, audio:false, live:1, sending:true})
+        if (relay) {
+          for (const page of [host, guest]) expect(await relayCount(page)).toBeGreaterThan(0)
+        }
         expect(await state(guest)).toMatchObject({requests:0, overflow:0})
         await button(guest, 'Composition grid').tap()
         const grid = await guest.locator('.rc-grid').boundingBox()
         expect(grid!.width / grid!.height).toBeCloseTo(4/3, 1)
+        stage = 'zoom and camera switching'
         const zoom = guest.getByRole('slider', {name:/zoom/i})
         await zoom.press('ArrowRight')
         await expect.poll(async () => (await state(host)).zoom).toBeGreaterThan(1)
         await button(guest, 'Flip camera').tap()
         await expect.poll(() => previewColor(guest), {timeout:10_000}).toBe('green')
         expect(await state(host)).toMatchObject({requests:2, audio:false, lens:'user', live:1})
+        stage = 'still capture'
         await button(guest, 'Take photo').tap()
         const photo = await save(host, 'Save photo')
         expect(photo.readUInt16BE()).toBe(0xffd8)
+        stage = 'video capture'
         await button(guest, 'Start recording').tap()
         await expect(button(guest, 'Stop recording')).toBeVisible()
         const first = (await state(host)).frames
@@ -202,6 +306,7 @@ for (const approve of [false, true]) {
         expect(webm || mp4).toBe(true)
         await button(guest, 'End session').tap()
       }
+      stage = 'teardown and album'
       if (approve) {
         await expect(ended(host)).toBeVisible()
         await host.getByRole('link',{name:'Help Center',exact:true}).last().click()
@@ -219,6 +324,12 @@ for (const approve of [false, true]) {
         await button(host,'Clear and leave').click()
         await expect(host.getByRole('combobox',{name:'Search help articles'})).toBeVisible()
       }
+    } catch (error) {
+      // Failures may include a full invitation URL or one-time
+      // confirmation code in a Playwright call log. Report only the stage.
+      const check = relay ? 'Production TURN verification' : 'Local pairing'
+      const result = error instanceof Error && /timeout|timed out/i.test(error.message) ? ' timed out' : ' failed'
+      throw new Error(check + result + ' during ' + stage + '.')
     } finally {
       await context.close()
     }

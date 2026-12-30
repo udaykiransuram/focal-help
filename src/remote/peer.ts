@@ -3,6 +3,7 @@ import {makePairLink} from './pairlink.ts'
 import {readPacket, type Packet} from './protocol.ts'
 
 type Events = {
+  relay?: (available:boolean)=>void
   ready: (url:string, expires:number)=>void
   verify: (code:string)=>void
   live: ()=>void
@@ -11,7 +12,9 @@ type Events = {
   ended: (reason:string)=>void
 }
 const expired = 'Pairing timed out. Start a new session on the camera phone.'
-const disconnected = 'Connection lost. Connect both devices to the same private Wi-Fi. Guest Wi-Fi, VPNs and networks that isolate devices can block the preview.'
+const disconnected = 'Connection lost. Check the internet connection on both phones and start a new session.'
+const localOnly = 'The relay is unavailable and a direct connection failed. Try the same private Wi-Fi or start a new session later.'
+const discovery = {urls:'stun:stun.cloudflare.com:3478'}
 
 function wait(ms:number, abort:AbortSignal) {
   return new Promise<void>((resolve,reject)=>{
@@ -41,18 +44,19 @@ export class Peer {
   private pulse?:number
   private lastSeen = 0
   private incoming?:MediaStreamTrack
+  private relays = false
 
   constructor(link:Invite|null, events:Events) {
     this.events=events
     this.host=!link
     this.link=link ?? invite()
     const local = ['localhost','127.0.0.1','[::1]'].includes(location.hostname)
-    this.conn=new RTCPeerConnection({iceServers:local?[]:[{urls:'stun:stun.cloudflare.com:3478'}]})
+    this.conn=new RTCPeerConnection({iceServers:local?[]:[discovery]})
     this.conn.onconnectionstatechange=()=>{
-      if (['failed','closed'].includes(this.conn.connectionState)) this.finish(disconnected)
+      if (['failed','closed'].includes(this.conn.connectionState)) this.finish(this.connectionError())
     }
     this.conn.oniceconnectionstatechange=()=>{
-      if (this.conn.iceConnectionState==='failed') this.finish(disconnected)
+      if (this.conn.iceConnectionState==='failed') this.finish(this.connectionError())
     }
     if(this.host) {
       this.owner=token(32)
@@ -77,7 +81,7 @@ export class Peer {
     if(this.finished || this.channel || channel.label!=='focal-remote-v1') {channel.close();return}
     this.channel=channel
     channel.onclose=()=>this.finish('The other device disconnected.')
-    channel.onerror=()=>this.finish(disconnected)
+    channel.onerror=()=>this.finish(this.connectionError())
     channel.onmessage=({data})=>{
       if(this.finished) return
       const p=readPacket(data)
@@ -103,7 +107,7 @@ export class Peer {
       if(this.finished) return
       this.lastSeen=Date.now()
       this.pulse=window.setInterval(()=>{
-        if(Date.now()-this.lastSeen>15_000) this.finish(disconnected)
+        if(this.allowed && Date.now()-this.lastSeen>15_000) this.finish(this.connectionError())
         else this.send({kind:'heartbeat'})
       },3500)
       if(!this.host) return
@@ -115,12 +119,32 @@ export class Peer {
     }
   }
 
+  private connectionError() {
+    return this.relays || this.allowed ? disconnected : localOnly
+  }
+
+  private async configure() {
+    // Before negotiation, load separate temporary credentials for each
+    // endpoint. Failed issuance must leave direct connections usable.
+    try {
+      const {iceServers} = await signal('ice',this.link.room,this.host?{owner:this.owner}:{},this.abort.signal)
+      if(this.finished) return
+      if(iceServers?.length) {
+        this.conn.setConfiguration({iceServers:[discovery,...iceServers]})
+        this.relays=true
+      }
+    } catch { /* A private network may still have a working direct path. */ }
+    if(!this.finished) this.events.relay?.(this.relays)
+  }
+
   async start() {
     const {room}=this.link
     const abort=this.abort.signal
-    this.deadline(30_000,disconnected)
+    this.deadline(42_000,disconnected)
     try {
       if(this.host) {
+        await this.configure()
+        if(this.finished) return
         const data=await this.local('offer')
         const expires=Date.now()+120_000
         await signal('create',room,{owner:this.owner,data},abort)
@@ -140,17 +164,19 @@ export class Peer {
           }
           if(!reply.data) continue
           const sdp=await unseal(this.link,'answer',reply.data)
-          this.deadline(22_000,disconnected)
+          this.deadline(30_000,this.connectionError())
           await this.conn.setRemoteDescription({type:'answer',sdp})
           break
         }
       } else {
         const offer=await signal('join',room,{},abort)
         const sdp=await unseal(this.link,'offer',offer.data!)
+        await this.configure()
+        if(this.finished) return
         await this.conn.setRemoteDescription({type:'offer',sdp})
         const data=await this.local('answer')
         await signal('answer',room,{data},abort)
-        if(!this.finished && !this.checkCode) this.deadline(22_000,disconnected)
+        if(!this.finished && !this.checkCode) this.deadline(30_000,this.connectionError())
       }
     } catch(err) {
       this.finish(err instanceof SignalError ? err.message :
@@ -163,14 +189,15 @@ export class Peer {
     await pc.setLocalDescription(type==='offer'?await pc.createOffer():await pc.createAnswer())
     // Exchange once after gathering candidates. A blocked STUN server should
     // not prevent sending an already available direct LAN candidate.
-    const until=Date.now()+4000
+    const until=Date.now()+(this.relays?8500:4000)
     while(pc.iceGatheringState!=='complete' && Date.now()<until) await wait(100,this.abort.signal)
-    if(!pc.localDescription?.sdp.includes('a=candidate:')) throw new SignalError(disconnected)
+    if(!pc.localDescription?.sdp.includes('a=candidate:')) throw new SignalError(this.connectionError())
     return seal(this.link,type,pc.localDescription.sdp)
   }
 
   private activate() {
     this.allowed=true
+    this.lastSeen=Date.now()
     this.deadline(30*60_000,'The 30-minute session has ended.')
     this.events.live()
   }

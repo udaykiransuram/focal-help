@@ -16,11 +16,11 @@ The [GitHub Actions workflow](../.github/workflows/ci.yml) installs locked depen
 
 ## Release checks performed locally
 
-The camera remote build passed 73 Node tests and 44 Playwright checks across desktop Chrome, emulated iPhone 13 WebKit and emulated Pixel 5 Chrome. Browser checks included all nine walkthroughs, offline reloads, blocked storage, a missing assistant bundle, sign-in cancellation and layouts from 320 to 1487 pixels wide. Automated accessibility checks found no violations across ten states at two widths. Manual accessibility evaluation and physical iPhone testing remain pending.
+The camera remote build passed 78 Node tests and 45 Playwright checks across desktop Chrome, emulated iPhone 13 WebKit and emulated Pixel 5 Chrome. Browser checks included all nine walkthroughs, offline reloads, blocked storage, a missing assistant bundle, sign-in cancellation and layouts from 320 to 1487 pixels wide. Automated accessibility checks found no violations across ten states at two widths. Manual accessibility evaluation and physical iPhone testing remain pending.
 
 ### Camera remote
 
-The [two-device tests](../e2e/pairing.spec.ts) decode the rendered QR code and connect two isolated browser contexts using WebRTC. A canvas supplies moving test frames. The tests check that the controller receives no video before approval, a wrong code blocks approval, and declining closes both ends. After approval they check the preview pixels, grid position, zoom, lens switching, photo and silent clip downloads, disconnection and the save-before-leaving dialog. Separate browser checks cover permission denial, invalid links and a missing remote bundle. No physical camera or AI account is needed for these tests.
+The [two-device tests](../e2e/pairing.spec.ts) decode the rendered QR code or copy a private link and connect two isolated browser contexts using WebRTC. The link test simulates messaging the invitation and returning the code. It confirms the camera remains off until the owner explicitly approves. [Relay operations](operations.md#turn-relay) describes a second mode that requires the deployed service and checks that TURN was selected on both endpoints. A canvas supplies moving test frames. The tests check that the controller receives no video before approval, a wrong code blocks approval, and declining closes both ends. After approval they check the preview pixels, grid position, zoom, lens switching, photo and silent clip downloads, disconnection and the save-before-leaving dialog. Separate browser checks cover permission denial, invalid links and a missing remote bundle. No physical camera or AI account is needed for these tests.
 
 ### Physical Android check
 

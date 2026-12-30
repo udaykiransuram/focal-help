@@ -4,7 +4,7 @@
 
 ## Two-phone acceptance checks
 
-Follow the [pairing instructions](../README.md#take-a-group-photo-with-two-phones) on private Wi-Fi with internet access. Use a non-personal test scene. Run once with an iPhone as the camera and Android as controller, then reverse roles. Record both phone models, OS and browser versions. Keep invitation links, QR codes, verification digits and network addresses out of test records.
+Follow the [pairing instructions](../README.md#take-a-group-photo-with-two-phones) on separate networks, for example cellular and home Wi-Fi. Also test on one Wi-Fi network. Use a non-personal test scene. Run once with an iPhone as the camera and Android as controller, then reverse roles. Record both phone models, OS and browser versions. Keep invitation links, QR codes, verification digits and network addresses out of test records.
 
 | Check | Expected result |
 | --- | --- |

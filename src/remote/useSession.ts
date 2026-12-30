@@ -10,6 +10,9 @@ const startNotice = 'Couldn’t start pairing. Use a current browser with camera
 export function useSession(invite:Invite|null) {
   const host=!invite
   const [phase,change]=useState<Phase>('idle')
+  const [byLink,setByLink]=useState(false)
+  const [approving,setApproving]=useState(false)
+  const [relay,setRelay]=useState<boolean>()
   const [qr,setQR]=useState<{url:string;expiresAt:number}|null>(null)
   const [info,setInfo]=useState<CameraInfo>()
   const [code,setCode]=useState('')
@@ -22,6 +25,8 @@ export function useSession(invite:Invite|null) {
   const camera=useRef<Camera|null>(null)
   const peer=useRef<Peer|null>(null)
   const active=useRef(false)
+  const generation=useRef(0)
+  const granting=useRef(false)
   const track=useRef<MediaStreamTrack|null>(null)
   const state=useRef<CameraInfo|null>(null)
   const photos=useRef<Shot[]>([])
@@ -31,6 +36,8 @@ export function useSession(invite:Invite|null) {
   const lastPhoto=useRef(-Infinity)
 
   function dispose() {
+    generation.current++
+    granting.current=false
     active.current=false
     live.current=false
     busy.current=false
@@ -53,12 +60,16 @@ export function useSession(invite:Invite|null) {
     setQR(null)
     setCode('')
     setInfo(undefined)
+    setApproving(false)
+    block(false)
     warn('')
   }
   useEffect(()=>{
     const leave=()=>end('The camera session closed when you left this page.')
     function visibility() {
-      if (document.hidden && (live.current || (host && (track.current || video.current?.srcObject)))) leave()
+      // Allow messaging during link exchange. Once approval starts, leaving
+      // closes even a pending permission request so it can't grant on return.
+      if (document.hidden && (live.current || (host && (granting.current || track.current || video.current?.srcObject)))) leave()
     }
     window.addEventListener('pagehide',leave)
     document.addEventListener('visibilitychange',visibility)
@@ -154,37 +165,58 @@ export function useSession(invite:Invite|null) {
   }
 
   async function play() {
-    try {await video.current?.play();block(false)} catch {block(true)}
+    const session=generation.current
+    try {
+      await video.current?.play()
+      if(session===generation.current) block(false)
+    } catch {
+      if(session===generation.current) block(true)
+    }
   }
-  async function start() {
-    if(active.current) return
+  async function openCamera() {
+    if(!video.current || document.hidden) return false
+    const cam=new Camera(video.current,{
+      state:sync, shot:saved, error:warn, ended:()=>end(document.hidden
+        ? 'The camera session closed when you left this page.' : 'The camera was disconnected.'),
+      track:async t=>{
+        track.current=t
+        await peer.current?.replace(t)
+      },
+    })
+    camera.current=cam
+    const opened=await cam.start()
+    if(camera.current!==cam) return false
+    if(!opened) {
+      cam.close()
+      camera.current=null
+      track.current=null
+    }
+    return opened
+  }
+  async function start(linkOnly=false) {
+    if(active.current || document.hidden) return
     if(!window.isSecureContext || !window.RTCPeerConnection || !crypto.subtle) {
       warn(startNotice)
       return
     }
+    const session=generation.current
     active.current=true
+    setRelay(undefined)
+    setByLink(host && linkOnly)
     change('starting')
     setMessage('')
     warn('')
     setCode('')
     block(false)
     try {
-      if(host) {
-        const cam=new Camera(video.current!,{
-          state:sync, shot:saved, error:warn, ended:()=>end(document.hidden
-            ? 'The camera session closed when you left this page.' : 'The camera was disconnected.'),
-          track:async t=>{
-            track.current=t
-            await peer.current?.replace(t)
-          },
-        })
-        camera.current=cam
-        const opened=await cam.start()
-        if(!active.current || camera.current!==cam) return
+      if(host && !linkOnly) {
+        const opened=await openCamera()
+        if(session!==generation.current) return
         if(!opened) {dispose();change('idle');return}
         if(document.hidden) {end();return}
       }
       const link=new Peer(invite,{
+        relay:(available:boolean)=>{if(session===generation.current) setRelay(available)},
         ready:(url,expiresAt)=>{setQR({url,expiresAt});change('scan')},
         verify:digits=>{setQR(null);setCode(digits);change('confirm')},
         live:()=>{
@@ -204,14 +236,33 @@ export function useSession(invite:Invite|null) {
       peer.current=link
       await link.start()
     } catch {
-      if(!active.current) return
+      if(session!==generation.current) return
       dispose()
       change('idle')
+      setInfo(undefined)
       warn(startNotice)
     }
   }
-  function approve(value:string) {
-    if(host && track.current && !document.hidden) void peer.current?.approve(value,track.current)
+  async function approve(value:string) {
+    const link=peer.current
+    if(!host || !link || phase!=='confirm' || !code || value!==code || document.hidden || granting.current) return
+    granting.current=true
+    setApproving(true)
+    warn('')
+    try {
+      if(byLink && !await openCamera()) return
+      if(peer.current!==link) return
+      if(document.hidden || !track.current) {end();return}
+      await link.approve(value,track.current)
+      if(peer.current===link && !live.current) end('The controller disconnected. Please pair again.')
+    } catch {
+      if(peer.current===link) end('Couldn’t share the camera. Please pair again.')
+    } finally {
+      if(peer.current===link) {
+        granting.current=false
+        setApproving(false)
+      }
+    }
   }
-  return {phase,qr,code,info,failure,message,album,full,video,host,playBlocked,play,start,command,approve,end,remove}
+  return {phase,byLink,approving,relay,qr,code,info,failure,message,album,full,video,host,playBlocked,play,start,command,approve,end,remove}
 }

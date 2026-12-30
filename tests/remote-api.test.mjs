@@ -14,7 +14,7 @@ const answer = {op:'answer', room, data:bytes(1500)}
 const poll = {op:'poll', room, owner}
 const end = {op:'end', room, owner}
 
-function relay() {
+function relay(turn = null) {
   let time = 120_000
   const entries = new Map()
   // Deliberately ignore TTLs to test the absolute expiry even after stale reads.
@@ -23,7 +23,7 @@ function relay() {
     set(key, value, options) { entries.set(key, {value, options}) },
     delete(key) { entries.delete(key) },
   }
-  const make = () => createRemoteHandler({origin, cache, now:() => time})
+  const make = () => createRemoteHandler({origin, cache, turn, now:() => time})
   const handler = make()
   async function post(body, {method = 'POST', url = '/api/remote', headers, stream, server = handler} = {}) {
     const req = stream ? Readable.from(stream) : {body}
@@ -130,4 +130,49 @@ test('the create cap spans instances and expires at the next minute', async () =
   assert.deepEqual(await post({...create, room:bytes(16)}, {headers:{'x-real-ip':'192.0.2.2'}}), {ok:true})
   advance(60_000)
   assert.deepEqual(await post(create), {ok:true})
+})
+
+test('a TURN ticket is issued once per role per invitation and never saved to the pairing cache', async () => {
+  let issued = 0
+  const {post, make, entries} = relay(async () => [{username:'relay-user-' + ++issued, credential:'credential-value'}])
+  const host = {op:'ice', room, owner}
+  const guest = {op:'ice', room}
+  assert.equal(await post(guest), 404)
+  assert.equal(await post({...host, owner:'bad'}), 400)
+  assert.equal(await post(host,{headers:{origin:'https://example.org'}}),403)
+  assert.equal((await post(host)).iceServers[0].username, 'relay-user-1')
+  assert.equal(await post(host,{server:make()}),409)
+  await post(create)
+  assert.equal(await post(host),409)
+  assert.equal((await post(guest,{server:make()})).iceServers[0].username,'relay-user-2')
+  assert.equal(await post(guest),409)
+  assert.doesNotMatch(JSON.stringify([...entries]), /relay-user|credential-value|192\.0\.2\.1/)
+  await post(answer)
+  assert.equal(await post(guest),409)
+  await post(end)
+  assert.equal(await post(guest),404)
+  assert.equal(issued,2)
+})
+
+test('a missing relay preserves direct pairing and missing storage or provider failures cannot leak provider details', async () => {
+  const op = {op:'ice',room,owner}
+  assert.deepEqual(await relay().post(op),{ok:true,iceServers:[]})
+  const down = relay(async () => {throw Error('private details')})
+  assert.equal(await down.post(op),503)
+  assert.deepEqual(await down.post(create),{ok:true})
+  const broken = relay(async () => {throw Error('private')})
+  broken.cache.set=()=>{}
+  assert.equal(await broken.post(op),503)
+})
+
+test('TURN quota spans instances and a stale room cannot issue a controller credential', async () => {
+  const {post, make, advance} = relay(async () => [])
+  await post(create)
+  advance(120000)
+  assert.equal(await post({op:'ice',room}),404)
+  const ticket = () => ({op:'ice',room:bytes(16),owner})
+  for(let n=0;n<12;n++) assert.equal((await post(ticket())).ok,true)
+  assert.equal(await post(ticket(),{server:make()}),429)
+  advance(60_000)
+  assert.equal((await post(ticket())).ok,true)
 })

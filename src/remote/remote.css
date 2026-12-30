@@ -36,10 +36,13 @@
 .rc p { color:#534a43; text-wrap:pretty }
 .rc-how { font-size:15px; display:grid; gap:13px; margin-block:5px }
 .rc-how p { gap:13px; align-items:flex-start; line-height:1.45; color:var(--ink) }
-.rc-how svg { width:19px; height:21px; color:var(--accent) }
+.rc-how svg { flex:none; width:19px; height:21px; color:var(--accent) }
+.rc-options { display:grid; gap:10px }
 .rc-main { background:var(--ink); color:white; min-height:54px; border-radius:40px; padding:12px 22px; font-size:17px; justify-content:center; gap:11px }
 .rc-main svg { width:21px }
 .rc-main:enabled:hover { background:#38291f }
+.rc-secondary { color:var(--ink); background:transparent; border:1px solid var(--ink) }
+.rc-secondary:enabled:hover { background:var(--tile) }
 .rc-screen .rc-play { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%) }
 .rc .rc-note,.rc-foot { font-size:14px; line-height:1.48; color:var(--muted); text-wrap:pretty }
 .rc-foot { justify-content:center; margin-top:22px; flex-wrap:wrap; gap:5px 7px; text-align:center }
@@ -54,7 +57,10 @@
 .rc-result { font-weight:580 }
 .rc-approve { display:grid; gap:16px }
 .rc .rc-approve input,.rc-code { font-variant-numeric:tabular-nums; font-size:clamp(25px,2.6vw,35px); letter-spacing:.28em; text-align:center; font-weight:630 }
-.rc-code { background:#f5e8dc; padding:18px 10px; border-radius:16px; font-size:34px }
+.rc-digits { display:grid; justify-items:center; gap:4px; background:#f5e8dc; padding:14px 10px 6px; border-radius:16px }
+.rc-digits button { font-size:15px; padding:0 12px }
+.rc-digits svg { width:18px }
+.rc-code { font-size:34px; padding-inline-start:.28em; user-select:all; -webkit-user-select:all }
 .rc-rail:has(.pair-code) h2 { text-align:center }
 .rc-rail:has(.pair-code) .rc-note { text-align:center }
 .rc-zoom { display:flex; gap:12px; font-size:14px; font-weight:600 }
@@ -97,6 +103,7 @@
   .rc-rail:has(.pair-code) canvas { max-width:218px }
   .rc-rail:has(.pair-code) h2 { font-size:22px }
   .rc-how { font-size:14px; gap:10px }
+  .rc-options button { min-height:50px; padding-block:10px }
   .rc-foot a { min-height:36px }
 }
 

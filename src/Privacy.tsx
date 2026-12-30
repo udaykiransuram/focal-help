@@ -14,8 +14,8 @@ export default function Privacy() {
       <h3>On this device</h3>
       <p>Search runs in your browser. This tab remembers your progress. Saved articles and offline guides can stay on this device. Copying or downloading a summary doesn’t open a support ticket.</p>
       <h3>Camera remote</h3>
-      <p>Only the camera phone requests access. After approval, the controller receives live video without sound over WebRTC. Cloudflare STUN helps find a network path. The paired device can see your network address and could record its screen.</p>
-      <p>Focal exchanges encrypted connection details for up to two minutes. The invitation key stays in the link fragment. Keep the link private. Captures remain on the camera phone until saved or discarded. AI framing tips use text only.</p>
+      <p>Only the camera phone requests access. After approval, the controller receives live video without sound over WebRTC. Cloudflare helps establish a path and may relay encrypted video and controls when the phones cannot connect directly. It receives network addresses and traffic metadata. The paired device can see your network address and could record its screen.</p>
+      <p>Focal exchanges encrypted connection details for up to two minutes. The server issues temporary relay credentials, and uses short-lived hashed network addresses to limit requests. The invitation key stays in the link fragment. Keep the link private. Captures remain on the camera phone until saved or discarded. AI framing tips use text only.</p>
       <h3>When you ask AI</h3>
       <p>AI Connect sends your question and requested guide excerpts to your AI provider. Chat history may stay in this tab. Avoid personal information and sign out on shared devices.</p>
       {import.meta.env.VITE_TENSORPASS_SITE_KEY && <p>TensorPass handles guest answers and checks your browser to enforce usage limits. AI Connect also tells TensorPass when it loads and when an account connects.</p>}

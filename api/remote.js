@@ -1,11 +1,13 @@
 import {createHash, timingSafeEqual} from 'node:crypto'
 import {getCache} from '@vercel/functions'
+import {cloudflareTurn} from './_turn.js'
 
 // The relay holds opaque offers and answers only. Authorization to share a
 // camera happens between the devices, after they establish a private channel.
 const lifetime = 120_000
 const maxBody = 49_152
 const fields = {
+  ice: ['op', 'room'],
   create: ['op', 'room', 'owner', 'data'],
   poll: ['op', 'room', 'owner'],
   end: ['op', 'room', 'owner'],
@@ -18,7 +20,7 @@ const encoded = (s, min, max = min) => typeof s === 'string' && s.length >= min 
 
 function valid(body) {
   if (!body || typeof body !== 'object' || typeof body.op !== 'string' || !Object.hasOwn(fields, body.op)) return false
-  const keys = fields[body.op]
+  const keys = body.op === 'ice' && Object.hasOwn(body, 'owner') ? ['op','room','owner'] : fields[body.op]
   return Object.keys(body).length === keys.length && keys.every(k => Object.hasOwn(body, k)) &&
     encoded(body.room, 22) && (!keys.includes('owner') || encoded(body.owner, 43)) &&
     (!keys.includes('data') || encoded(body.data, 80, 48_000))
@@ -42,7 +44,15 @@ async function readBody(req) {
   return typeof body === 'string' ? JSON.parse(body) : body
 }
 
-export function createRemoteHandler({cache, origin, now = Date.now}) {
+export function createRemoteHandler({cache, origin, now = Date.now, turn = null}) {
+  // Regional counters are best effort across concurrent instances. These
+  // limits reduce abuse of short-lived credentials. They aren't billing caps.
+  async function take(key, limit, ttl) {
+    const count = (await cache.get(key)) ?? 0
+    if (!Number.isSafeInteger(count) || count >= limit) return false
+    await cache.set(key, count + 1, {ttl, name:''})
+    return true
+  }
   const host = new URL(origin).host
   const writing = new Set()
   // Avoid a remote cache write on every poll. These counters are per instance,
@@ -69,7 +79,8 @@ export function createRemoteHandler({cache, origin, now = Date.now}) {
 
     const window = Math.floor(now() / 60_000)
     if (window !== minute) { minute = window; counters.clear() }
-    const client = digest(window + ':' + (h['x-real-ip'] || req.socket?.remoteAddress || 'unknown'))
+    const ip = h['x-real-ip'] || req.socket?.remoteAddress || 'unknown'
+    const client = digest(window + ':' + ip)
     const count = counters.get(client) || 0
     if (count >= 420 || (!count && counters.size >= 8192)) return send(429)
     counters.set(client, count + 1)
@@ -81,11 +92,31 @@ export function createRemoteHandler({cache, origin, now = Date.now}) {
     const key = 'offer:' + digest(room)
     // Reject simultaneous writes within one instance. The regional cache has
     // no atomic claim primitive. The host must accept only one peer locally.
-    const write = op === 'create' || op === 'answer' || op === 'end'
+    const write = op === 'ice' || op === 'create' || op === 'answer' || op === 'end'
     if (write && writing.has(key)) return send(409)
     if (write) writing.add(key)
     try {
       const offer = await cache.get(key)
+      if (op === 'ice') {
+        if (!turn) return send(200, {iceServers:[]})
+        // A host requests before creating an offer. A controller requests
+        // only for an active, unanswered invitation after decrypting it.
+        if (owner && offer) return send(409)
+        if (!owner) {
+          if (!offer || offer.closed || !(offer.until > now())) return send(404)
+          if (await cache.get('answer:' + digest(room + ':' + offer.owner))) return send(409)
+        }
+        const day = Math.floor(now() / 86400000)
+        if (!await take('ice:minute:' + client, 12, 60) ||
+            !await take('ice:day:' + digest(day + ':' + ip), 80, 86400) ||
+            !await take('ice:total:' + day, 400, 86400)) return send(429)
+        const used = 'ice:' + (owner ? 'camera:' : 'controller:') + digest(room)
+        if (!await take(used, 1, 180)) return send(409)
+        if (await cache.get(used) !== 1) return send(503)
+        // Do not store credentials in the shared pairing cache.
+        const iceServers = await turn()
+        return send(200, {iceServers})
+      }
       if (op === 'create') {
         if (offer) return send(409)
         const rateKey = 'creates:' + client
@@ -131,4 +162,5 @@ export function createRemoteHandler({cache, origin, now = Date.now}) {
 export default createRemoteHandler({
   origin:'https://focal-help.vercel.app',
   cache:getCache({namespace:'focal-remote-v1'}),
+  turn:cloudflareTurn({keyId:process.env.TURN_KEY_ID, secret:process.env.TURN_KEY_API_TOKEN}),
 })

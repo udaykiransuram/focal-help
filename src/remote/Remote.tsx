@@ -1,7 +1,7 @@
 import {useEffect, useLayoutEffect, useRef, useState, type RefObject} from 'react'
 import {
   ArrowLeft, ArrowRight, Camera as CameraIcon, Check, CircleStop, Download,
-  FlipHorizontal2, Grid3X3, Link2, LockKeyhole, MicOff, QrCode, Smartphone, Sparkles, Trash2, Video, Wifi, X,
+  Copy, FlipHorizontal2, Globe2, Grid3X3, Link2, LockKeyhole, MicOff, QrCode, Send, Smartphone, Sparkles, Trash2, Video, X,
 } from 'lucide-react'
 import {readPairLink} from './pairlink.ts'
 import type {Invite} from './signal.ts'
@@ -79,16 +79,48 @@ function Album({session:s}:{session:Session}) {
 function Approve({session:s}:{session:Session}) {
   const [value,setValue]=useState('')
   const valid=!!s.code && value===s.code
-  return <form className="rc-approve" onSubmit={e=>{e.preventDefault();if(valid)s.approve(value)}}>
+  return <div className="rc-approve">
     <h2>Allow this device?</h2>
-    <p>Enter the six digits shown on the controller. Only approve a device you trust.</p>
+    <p>{s.byLink?'Ask the person you invited for the six digits on their screen. Enter them only if you trust the sender.':
+      'Enter the six digits shown on the controller. Only approve a device you trust.'}</p>
     <input aria-label="Controller code" inputMode="numeric" autoComplete="off" placeholder="000000"
-      value={value} onChange={e=>setValue(e.target.value.replace(/\D/g,'').slice(0,6))}/>
+      disabled={s.approving} value={value} onChange={e=>setValue(e.target.value.replace(/\D/g,'').slice(0,6))}/>
     {value.length===6 && !valid && <p role="alert">That code doesn’t match.</p>}
-    <p className="rc-note">The controller can see live video, take photos, record silent clips, flip cameras and zoom. Anyone watching can make a screen recording.</p>
-    <button className="rc-main" disabled={!valid}><Check/>Allow control</button>
+    <p className="rc-note">{s.byLink && <strong>Allow control opens your camera and starts sharing. </strong>}
+      The controller can see live video, take photos, record silent clips, flip cameras and zoom. Anyone watching can make a screen recording.</p>
+    <button type="button" className="rc-main" disabled={!valid||s.approving} onClick={()=>s.approve(value)}><Check/>Allow control</button>
+    {s.approving && <p role="status">{s.byLink?'Opening your camera… Allow camera access if prompted.':'Starting live preview…'}</p>}
     <button className="rc-text" type="button" onClick={()=>s.end('Request declined.')}>Decline</button>
-  </form>
+  </div>
+}
+
+function ControllerCode({code}:{code:string}) {
+  const [copy,setCopy]=useState<'ready'|'copied'|'manual'>('ready')
+  async function copyCode() {
+    try {
+      await navigator.clipboard.writeText(code)
+      setCopy('copied')
+    } catch {setCopy('manual')}
+  }
+  return <>
+    <h2>Confirm on the camera phone</h2>
+    <p>Show this code to the camera owner or send it back privately. Return here before they tap <strong>Allow control</strong>.</p>
+    <div className="rc-digits">
+      <strong className="rc-code" data-testid="pair-code">{code}</strong>
+      <button type="button" className="rc-text" onClick={copyCode} aria-live="polite">
+        {copy==='copied'?<><Check/>Copied</>:<><Copy/>Copy code</>}
+      </button>
+    </div>
+    {copy==='manual' && <p role="status">Select the six digits above to copy them.</p>}
+    <p role="status">Waiting for approval…</p>
+  </>
+}
+
+function StartOptions({session:s}:{session:Session}) {
+  return <div className="rc-options">
+    <button className="rc-main" onClick={()=>s.start()}>{s.host?<CameraIcon/>:<Link2/>}{s.host?'Start camera':'Connect to camera'}</button>
+    {s.host && <button className="rc-main rc-secondary" onClick={()=>s.start(true)}><Send/>Invite by link</button>}
+  </div>
 }
 
 function JoinPaste({join}:{join:(link:Invite)=>void}) {
@@ -117,9 +149,9 @@ function RemoteSession({link,join,ask,protectAlbum}:{link:Invite|null;join:(link
   const [subject,choose]=useState('group portrait')
   const active=phase!=='idle' && phase!=='ended'
   const live=phase==='live'
-  const videoOn=(host && active) || live
+  const videoOn=(host && active && (!s.byLink || !!s.info)) || live
   const title=phase==='ended'?'Session ended':host?'Camera remote':'Remote control'
-  const status=s.info?.recording?'Recording':live?'Live':host&&active?'Private preview':host?'Camera off':'Waiting for camera'
+  const status=s.info?.recording?'Recording':live?'Live':videoOn?'Private preview':host?'Camera off':'Waiting for camera'
   const leaveDialog=useRef<HTMLDialogElement>(null)
   const destination=useRef('')
   useLayoutEffect(()=>{
@@ -158,30 +190,28 @@ function RemoteSession({link,join,ask,protectAlbum}:{link:Invite|null;join:(link
         {phase==='idle' && <>
           <div className="rc-kicker">{host?<CameraIcon/>:<Smartphone/>}{host?'Camera phone':'Controller phone'}</div>
           <h2>{host?'Take the shot from another phone.':'Ready to pair?'}</h2>
-          <p>{host?'Set this phone in place. Use a second device to frame your shot and press the shutter.':
+          <p>{host?'Let someone you trust frame the shot and press the shutter. The phones can be on different networks.':
             'Connect to request a live preview. The camera owner will confirm your code before you can see or control anything.'}</p>
           <div className="rc-how">
-            <p><Wifi/>Keep both devices on the same private Wi-Fi.</p>
-            <p>{host?<QrCode/>:<LockKeyhole/>}{host?'Scan the QR code with the second phone.':'You won’t need to share this phone’s camera.'}</p>
+            {host?<><p><QrCode/>Start the camera to pair nearby with a QR code.</p>
+              <p><Send/>Invite by link to keep the camera off until you approve.</p></>:<>
+              <p><Globe2/>You can connect from a different network.</p>
+              <p><LockKeyhole/>You won’t need to share this phone’s camera.</p>
+            </>}
             <p><MicOff/>No audio. Files stay on the camera phone.</p>
           </div>
-          <button className="rc-main" onClick={s.start}>{host?<CameraIcon/>:<Link2/>}{host?'Start camera':'Connect to camera'}</button>
+          <StartOptions session={s}/>
           {host && <JoinPaste join={join}/>}
         </>}
         {phase==='starting' && <div role="status">
-          <h2>{host?'Preparing your camera…':'Connecting…'}</h2>
-          <p>{host?'Allow camera access if prompted. Nothing is shared yet.':'Keep the camera phone open on the pairing screen.'}</p>
+          <h2>{s.byLink?'Creating your link…':host?'Preparing your camera…':'Connecting…'}</h2>
+          <p>{s.byLink?'Your camera stays off until you approve the controller.':host?'Allow camera access if prompted. Nothing is shared yet.':'Ask the camera owner to return to Focal.'}</p>
         </div>}
         {phase==='scan' && s.qr && <>
-          <h2>Pair your controller</h2>
-          <PairCode {...s.qr} onExpire={()=>s.end('Pairing link expired. Start again for a new code.')}/>
+          <h2>{s.byLink?'Invite a controller':'Pair your controller'}</h2>
+          <PairCode {...s.qr} byLink={s.byLink} onExpire={()=>s.end('Pairing link expired. Start again for a new code.')}/>
         </>}
-        {phase==='confirm' && (host?<Approve session={s}/>:<>
-          <h2>Confirm on the camera phone</h2>
-          <p>Enter this code on the phone with the camera and tap <strong>Allow control</strong>.</p>
-          <strong className="rc-code" data-testid="pair-code">{s.code}</strong>
-          <p role="status">Waiting for approval…</p>
-        </>)}
+        {phase==='confirm' && (host?<Approve session={s}/>:<ControllerCode code={s.code}/>)}
         {live && s.info && <>
           <h2>{host?'Camera connected':'Camera controls'}</h2>
           <p className="rc-note">{host?'Your controller can see and operate this camera.':'Save photos and clips on the camera phone.'}</p>
@@ -197,12 +227,14 @@ function RemoteSession({link,join,ask,protectAlbum}:{link:Invite|null;join:(link
         </>}
         {phase==='ended' && <>
           <p>The camera and controls are disconnected.</p>
-          {host?<button className="rc-main" onClick={s.start}><CameraIcon/>Start camera</button>:
+          {host?<StartOptions session={s}/>:
             <button className="rc-main" onClick={()=>join(null)}>Back to camera remote</button>}
         </>}
         {s.failure && <p role="alert">{s.failure}</p>}
         <p className="rc-result" role="status">{s.message}</p>
-        {active && <p className="rc-note">Keep both screens open. Leaving the live session ends it. Sessions last up to 30 minutes.</p>}
+        {s.relay===false && (phase==='starting'||phase==='scan') &&
+          <p className="rc-note">The video relay is unavailable. A direct connection can still work. If pairing fails, try the same Wi-Fi.</p>}
+        {active && <p className="rc-note">Once approved, keep both screens open. Leaving ends the live session. Sessions last up to 30 minutes.</p>}
       </div>
     </div>
     <Album session={s}/>
@@ -216,7 +248,7 @@ function RemoteSession({link,join,ask,protectAlbum}:{link:Invite|null;join:(link
         location.hash=destination.current
       }}>Clear and leave</button>
     </dialog>
-    {!active && <p className="rc-foot"><LockKeyhole size={16}/> Pairing uses encrypted WebRTC. Cloudflare helps devices find a connection. <a href="#guide/remote">How it works</a></p>}
+    {!active && <p className="rc-foot"><LockKeyhole size={16}/> WebRTC encrypts live video, whether sent directly or through a Cloudflare TURN relay. <a href="#guide/remote">How it works</a></p>}
   </section>
 }
 

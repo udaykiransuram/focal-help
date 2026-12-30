@@ -26,15 +26,15 @@ You can also start in **Ask AI**. Try “My battery runs out quickly. Can you he
 
 ## Take a group photo with two phones
 
-Use current browsers with WebRTC on the same private Wi-Fi. Both devices need internet access for pairing and a direct connection to each other. Guest networks may isolate devices.
+Use current browsers with WebRTC and internet access. The two phones can be in different locations on Wi-Fi or cellular data.
 
-1. On the phone taking the picture, open [Camera remote](https://focal-help.vercel.app/remote), tap **Start camera** and allow camera access. The preview starts privately.
-2. On the controller phone, scan the QR code within two minutes, open the link and tap **Connect to camera**. Keep the invitation private.
-3. On the camera phone, enter the six digits shown on the controller. Tap **Allow control** only if you trust the device. This shares live video and enables the shutter.
-4. Keep both pages visible. Tap **Photo** on the controller or record a silent clip. Video, zoom and lens switching depend on browser and hardware support. Clips are limited to 60 seconds and 32 MB.
-5. Stop recording before tapping **End session**. Save the files under **On this camera** on the camera phone before leaving or reloading. Hiding either live page ends the session, as does the 30-minute limit.
+1. On the camera phone, open [Camera remote](https://focal-help.vercel.app/remote). For a remote controller choose **Invite by link**, send it privately to one trusted person and return to Focal. The camera remains off. For nearby pairing, choose **Start camera**, allow access and have the controller scan the QR code.
+2. On the second phone, open the invitation within two minutes and tap **Connect to camera**. Send the six digits back privately. Return to Focal before the owner approves.
+3. On the camera phone, confirm who sent the code, enter the six digits, tap **Allow control** and allow camera access if asked. The controller can now see the preview and operate the camera.
+4. Keep both pages visible. Use **Photo** or record a silent clip. Video, zoom and lens switching depend on hardware and browser support. Clips are limited to 60 seconds and 32 MB.
+5. Stop recording before tapping **End session**. Save the files on the camera phone before leaving or reloading. Hiding either live page ends the session, as does the 30-minute limit.
 
-The [pairing service](api/remote.js) holds encrypted connection details for up to two minutes. Cloudflare STUN helps the phones connect. The controller can see the camera phone’s network address and record the live preview. Focal requests no microphone access. Optional **AI framing tips** send text only. The AI cannot see or operate the camera.
+The [pairing service](api/remote.js) holds encrypted connection details for up to two minutes. WebRTC tries a direct path or Cloudflare TURN. Cloudflare may handle encrypted traffic and network metadata. The controller could record the preview or see your network address. Focal requests no microphone access. Optional **AI framing tips** send text only. The AI cannot see or operate the camera.
 
 ## How AI Connect works
 
@@ -69,6 +69,7 @@ See [browser and load tests](docs/verification.md#repeatable-browser-checks) for
 
 - **Sign-in** — Visitors can use AI Wallet or OpenRouter. Focal selects [OpenRouter’s free router](https://openrouter.ai/openrouter/free), so availability and responses vary.
 - **Guest answers** — Register your deployment domain in [TensorPass](https://plan.tensorpass.app/sites). Set the public `VITE_TENSORPASS_SITE_KEY` in `.env.local` for development and in the hosting environment before building. Without a [site key](https://github.com/tensorpass/aiconnect#the-site-key), the SDK warns that guest answers and TensorPass sign-in are unavailable. Never put provider secrets in a `VITE_` variable.
+- **TURN relay** — Set `TURN_KEY_ID` and `TURN_KEY_API_TOKEN` as sensitive server-side Vercel variables. See [relay operations](docs/operations.md#turn-relay). Without the pair, direct connections remain available.
 - **Hosting** — Deploy the repository root with the included [Vercel configuration](vercel.json). For a new domain, update [social previews](index.html), [reporting](src/monitoring.ts), the [error endpoint](api/client-error.js) and the [pairing API’s allowed origin](api/remote.js) together.
 
 ## Privacy and storage
