@@ -54,3 +54,16 @@ test('the guides remain usable when the remote module is unavailable', async ({p
   await page.getByRole('link',{name:'Return to help center'}).click()
   await expect(page.getByRole('combobox',{name:'Search help articles'})).toBeVisible()
 })
+
+test('both pairing actions fit the initial OnePlus viewport without starting a camera', async ({page, baseURL}) => {
+  const attempts = await denyCamera(page, baseURL!)
+  await page.setViewportSize({width:363,height:679})
+  await page.goto('/remote')
+  await expect(page.getByRole('button', {name:'Invite by link',exact:true})).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  for(const name of ['Start camera','Invite by link']) {
+    const rect = await page.getByRole('button',{name,exact:true}).boundingBox()
+    expect(rect!.y + rect!.height).toBeLessThanOrEqual(679)
+  }
+  expect(await attempts()).toEqual({signals:0, audioRequests:[]})
+})

@@ -187,10 +187,16 @@ export class Peer {
   private async local(type:'offer'|'answer') {
     const pc=this.conn
     await pc.setLocalDescription(type==='offer'?await pc.createOffer():await pc.createAnswer())
-    // Exchange once after gathering candidates. A blocked STUN server should
-    // not prevent sending an already available direct LAN candidate.
-    const until=Date.now()+(this.relays?8500:4000)
-    while(pc.iceGatheringState!=='complete' && Date.now()<until) await wait(100,this.abort.signal)
+    // Some mobile networks silently drop UDP. Once a relay is ready, allow
+    // a short window for other interfaces instead of waiting for every port
+    // to time out. Keep the longer budget for slow first allocations.
+    const until=Date.now()+(this.relays?12_000:4000)
+    let readyAt=0
+    while(pc.iceGatheringState!=='complete' && Date.now()<until) {
+      if(!readyAt && pc.localDescription?.sdp.includes(' typ relay ')) readyAt=Date.now()+900
+      if(readyAt && Date.now()>=readyAt) break
+      await wait(100,this.abort.signal)
+    }
     if(!pc.localDescription?.sdp.includes('a=candidate:')) throw new SignalError(this.connectionError())
     return seal(this.link,type,pc.localDescription.sdp)
   }

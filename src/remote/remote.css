@@ -112,3 +112,13 @@
 .rc-leave p { margin:16px 0 22px }
 .rc-leave button { width:100%; justify-content:center }
 .rc-leave .rc-text { margin-top:6px }
+@media(max-width:760px) {
+  /* Keep both entry actions within reach above the explanatory list. */
+  .rc-rail .rc-how { order:1; margin-top:10px }
+  .rc-rail .rc-paste { order:2 }
+}
+@media(max-width:760px) and (max-height:740px) {
+  .rc:not(.rc-live) h1 { font-size:29px; margin:2px 0 12px }
+  .rc-screen:not(.is-on) { height:clamp(100px,18svh,133px) }
+  .rc-rail:has(.rc-options) { gap:10px }
+}
