@@ -6,3 +6,10 @@ README.md
 tests/
 docs/
 .github/
+e2e/
+playwright.config.ts
+test-results/
+playwright-report/
+blob-report/
+scripts/monitor.mjs
+scripts/check-load.mjs

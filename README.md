@@ -13,6 +13,8 @@ Built with [TensorPass AI Connect](https://github.com/tensorpass/aiconnect), Rea
 
 The [captioned walkthrough](https://focal-help.vercel.app/demo/) follows a battery issue from search to an offline fix. It uses the actual AI Connect interface with labeled sample replies. [A separate live OpenRouter test](docs/verification.md#real-openrouter-account) exercised all three tools.
 
+On the live site, a [TensorPass guest session](docs/verification.md#live-tensorpass-guest-session) exercised all three tools without sign-in. The [camera guide review](docs/camera-validation.md) compares the example instructions with manufacturer documentation and records the limits of the demo.
+
 ## Try it in a minute
 
 1. Open [Focal](https://focal-help.vercel.app/) and search for **My camera won’t connect**. Select **Troubleshoot phone connection**, then **It used to connect**.
@@ -46,6 +48,8 @@ npm run preview
 ```
 
 Use `npm run dev` for development. The production build generates [the offline cache](scripts/build-offline.mjs). On localhost or HTTPS, visit once online and let the service worker install before trying an offline reload. AI requests require an internet connection.
+
+See [browser and load tests](docs/verification.md#repeatable-browser-checks) for the local CI commands. The [operations guide](docs/operations.md) covers the scheduled production checks, alert handling and rollback.
 
 ### Configure AI and deploy
 

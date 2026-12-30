@@ -11,10 +11,12 @@ export default function handler(req, res) {
     return res.status(403).end()
   }
   const category = headers['x-focal-error']
-  if (!categories.has(category) || headers['transfer-encoding'] ||
+  if ((!categories.has(category) && category !== 'monitor') || headers['transfer-encoding'] ||
       (headers['content-length'] && headers['content-length'] !== '0') || req.url.includes('?')) {
     return res.status(400).end()
   }
-  console.error('Focal client error', category)
+  // A browser probe follows the same path without creating a false customer error.
+  if (category === 'monitor') console.info('Focal monitoring check')
+  else console.error('Focal client error', category)
   return res.status(204).end()
 }

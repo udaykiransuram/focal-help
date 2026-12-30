@@ -93,6 +93,13 @@ export function analyzeQuery(query: string): Query | undefined {
   const photo = /\b(photos?|pictures?|shots?|images?)\b/.test(text)
   const phone = /\b(phone|iphone|smartphone|android|mobile|app)\b/.test(text)
   const files = photo || /\b(files?|album)\b/.test(text)
+  // Recovery takes priority over formatting and transfer keywords, even if the
+  // visitor never names an SD card. The assistant uses this same classification.
+  const recovery = /\b(recover(y|ing)?|restor(e|ing)|undelete|deleted|erased|gone|lost|missing|disappeared|overwritten)\b/.test(text)
+  const storage = /\b(sd|sdhc|sdxc|cards?|storage|format(ted|ting)?)\b/.test(text)
+  if (recovery && (storage || files && !/\b(connection|bluetooth|wifi|pairing)\b/.test(text))) {
+    return {text, area: 'storage', guide: 'card'}
+  }
   if (/\b(no internet|without internet|internet unavailable)\b/.test(text) ||
     /^(not |failed to )?(transfer|sync|download)( failed| not working)?$/.test(text) ||
     files && /\bnot (loading|appearing)\b/.test(text) && !/\bcards?\b/.test(text)) {
@@ -170,7 +177,7 @@ const extraChecks: Record<string, {text: string, guide: string}> = {
   },
   card: {
     text: 'If you need to recover photos, stop using the card. Try a different unlocked card. Formatting permanently erases every file.',
-    guide: 'format',
+    guide: 'card',
   },
 }
 

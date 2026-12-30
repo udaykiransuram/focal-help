@@ -19,6 +19,7 @@ test('page measurements only use broad screen names, skipping account handoffs a
 
 test('runtime logs only accept known error categories with empty same-origin posts', t => {
   const log = t.mock.method(console, 'error', () => {})
+  const probe = t.mock.method(console, 'info', () => {})
   function send({method = 'POST', url = '/api/client-error', ...extra} = {}) {
     const headers = {origin, 'sec-fetch-site':'same-origin', 'x-focal-error':'assistant', 'content-length':'0', ...extra}
     const response = {
@@ -37,6 +38,11 @@ test('runtime logs only accept known error categories with empty same-origin pos
   assert.equal(send({'content-length':'11'}), 400)
   assert.equal(send({'transfer-encoding':'chunked'}), 400)
   assert.equal(send({url:'/api/client-error?code=private'}), 400)
+  assert.equal(send({'x-focal-error':'monitor',origin:'https://example.com'}), 403)
+  assert.equal(send({'x-focal-error':'monitor','content-length':'5'}), 400)
+  assert.equal(probe.mock.callCount(), 0)
+  assert.equal(send({'x-focal-error':'monitor'}), 204)
+  assert.deepEqual(probe.mock.calls[0].arguments, ['Focal monitoring check'])
   assert.equal(log.mock.callCount(), 0)
   assert.equal(send(), 204)
   assert.deepEqual(log.mock.calls[0].arguments, ['Focal client error','assistant'])

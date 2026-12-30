@@ -4,7 +4,7 @@
 
 ## Automated checks
 
-The [GitHub Actions workflow](../.github/workflows/ci.yml) installs locked dependencies, runs the [Node tests](../tests), type-checks the app, builds the production files and checks that the service worker exists. It needs no AI account.
+The [GitHub Actions workflow](../.github/workflows/ci.yml) installs locked dependencies, runs the [Node tests](../tests), type-checks the app, builds the production files and checks that the service worker exists. It also runs a bounded concurrency check and the [browser suite](../e2e) with external traffic blocked. It needs no AI account.
 
 | Area | What to verify |
 | --- | --- |
@@ -16,11 +16,15 @@ The [GitHub Actions workflow](../.github/workflows/ci.yml) installs locked depen
 
 ## Release checks performed locally
 
-The production build passed 41 tests. Browser checks included all nine walkthroughs, offline reloads, blocked storage, a missing assistant bundle, sign-in cancellation and layouts from 320 to 1487 pixels wide. Automated accessibility checks found no violations across ten states at two widths. Manual accessibility evaluation and physical-device testing remain separate tasks.
+The release passed 46 Node tests and 33 Playwright checks across desktop Chromium, emulated iPhone 13 WebKit and emulated Pixel 5 Chromium. Browser checks included all nine walkthroughs, offline reloads, blocked storage, a missing assistant bundle, sign-in cancellation and layouts from 320 to 1487 pixels wide. Automated accessibility checks found no violations across ten states at two widths. Manual accessibility evaluation and physical-device testing remain separate tasks.
 
 ### One-minute walkthrough
 
 The [demo](https://focal-help.vercel.app/demo/) shows the production interface with sample AI responses. Its [1080p MP4](../public/demo/focal.mp4) includes on-screen instructions and a separate [English caption file](../public/demo/focal.vtt). The clip is 60 seconds long at 30 frames per second. All 1,800 frames decoded successfully. The chapter buttons, caption cues and app link were tested in Chrome at 320, 390 and 1366 pixels.
+
+### Live TensorPass guest session
+
+On the public Vercel domain, a desktop guest asked why the camera would not connect. AI Connect offered three choices. **It used to connect** opened the four-step walkthrough. Cancelling the step prompt preserved progress. Sending it then ran **Search Focal guides** and **Review current step**. The answer covered airplane mode, Bluetooth and local network permissions. The cited article opened correctly. The walkthrough survived a reload, completed all four steps and triggered a summary download. These two real replies used two guest answers on the original site-key deployment. Subsequent automated tests use a scripted provider.
 
 ### Real OpenRouter account
 
@@ -35,17 +39,21 @@ This check used the [OpenRouter free model router](https://openrouter.ai/openrou
 
 ### Repeatable browser checks
 
-Separate local checks used a scripted wallet with the real SDK on desktop and mobile. They verified clickable choices, guide citations and the step-specific tool without consuming provider requests. The scripted wallet is outside the app and CI.
+Install the test browsers after installing the locked npm dependencies. The following shell commands use a placeholder public site key for a local test build. Rebuild normally before shipping.
+
+```sh
+npx playwright install --with-deps chromium webkit
+VITE_TENSORPASS_SITE_KEY=tpk_test_fixture_no_network npm run build
+npm run test:e2e
+```
+
+Playwright starts its own local preview. A [scripted wallet](../e2e/assistant.spec.ts) exercises the real SDK without contacting an AI provider. It verifies clickable tool results, a 503 followed by explicit retry, weekly and account quotas, a stalled request and cancellation. The [browser journeys](../e2e/journeys.spec.ts) check bookmarks, privacy, search, recovery prompts, persistent progress, summary downloads and offline help. The [probe test](../e2e/monitor.spec.ts) injects a reporting outage. Only the test browser receives the fixture.
 
 ### Local load test
 
-After `npm run build`, start the production preview.
+Run `npm run build` and then `npm run test:load`. The [test](../scripts/check-load.mjs) opens a temporary loopback preview, checks the worker version and verifies 11 resources byte for byte. It exercises a fixed traffic mix at concurrency 1, 8 and 32, validating 110 responses per level and reporting p50, p95 and p99. This measures local static delivery. No production or provider load is generated.
 
-```sh
-npm run preview -- --host 127.0.0.1 --port 4173 --strictPort
-```
-
-Run `npm run test:load` in another terminal. The [test](../scripts/check-load.mjs) checks each response against the build on disk and then runs eight concurrent requests at a time. The local run verified all 330 responses. These numbers describe static delivery on localhost. No load was sent to Vercel or AI providers.
+Read the [operations guide](operations.md) for monitoring, incident triage and physical phone checks. The [camera guide review](camera-validation.md) separates manufacturer references from physical tests.
 
 ## Storage and diagnostics
 

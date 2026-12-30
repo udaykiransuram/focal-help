@@ -102,6 +102,7 @@ h2 { font-size: clamp(27px, 2.5vw, 37px) }
 .empty button, .sources a, .back { color: var(--accent); font-weight: 600; text-decoration: underline; text-underline-offset: 4px }
 footer { padding: 20px 0 30px; font-size: clamp(14px,1.15vw,17px); text-align: center; letter-spacing: -.03em }
 footer a { color: var(--accent); font-weight: 550 }
+footer p { margin: 6px auto 0; max-width: 95%; font-size: 14px; line-height: 1.5; color: var(--muted); letter-spacing: -.01em }
 .reader { margin: 2% auto 6%; max-width: 770px; font-size: clamp(17px, 1.35vw, 19px); line-height: 1.67; letter-spacing: -.018em }
 .reader-header { justify-content: space-between; border-top: 1px solid var(--line); margin: 26px 0 12px; padding-top: 16px }
 .reader h1 { font-size: clamp(36px, 4.2vw, 60px); text-wrap: balance }

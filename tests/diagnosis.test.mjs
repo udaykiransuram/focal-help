@@ -80,6 +80,7 @@ test('memory card paths preserve backup and data recovery warnings', () => {
   const storage = areas.find(area => area.id === 'storage')
   assert.match(storage.options.find(option => option.guide === 'format').label, /backed up/)
   assert.match(articles.find(article => article.id === 'format').summary, /permanently erases/)
+  assert.equal(alternativeFor('card').guide, 'card')
   for (const id of ['card', 'format']) {
     assert.match(alternativeFor(id).text, /stop using/i)
     assert.match(alternativeFor(id).text, /recover/i)

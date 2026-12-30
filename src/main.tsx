@@ -311,7 +311,10 @@ function App() {
         </section>
       </>}
     </main>
-    <footer>Powered by <a href="https://github.com/tensorpass/aiconnect" target="_blank" rel="noreferrer">TensorPass AI Connect</a>. <Privacy/></footer>
+    <footer>
+      Powered by <a href="https://github.com/tensorpass/aiconnect" target="_blank" rel="noreferrer">TensorPass AI Connect</a>. <Privacy/>
+      <p>Focal is a fictional camera. For your own camera, follow the manufacturer’s manual.</p>
+    </footer>
     {notice && <div className="notice" role="status">
       <Bookmark size={18} fill={notice.saved ? 'currentColor' : 'none'}/>
       {notice.saved ? 'Article saved' : 'Removed from saved'}

@@ -90,15 +90,15 @@ const hints: Record<string, Hint[]> = {
   ],
   charge: [
     {
-      text: 'With the camera off, check that the battery contacts face inward. The latch should catch before you close the bottom door.',
+      text: 'With the camera off, match the battery to the diagram inside the compartment. If the battery or door resists, stop and check the orientation.',
       guide: 'setup',
     },
     {
-      text: 'Look for a steady amber light after connecting the wall adapter. If the lamp stays dark with the camera switched off, try a second USB-C cable.',
+      text: 'If the lamp stays dark, confirm the camera is off, the supplied cable is seated and the approved power source is on.',
       guide: 'charge',
     },
     {
-      text: 'A blinking amber lamp means charging has paused. Unplug the cable, let the camera reach room temperature, then reconnect and watch for steady amber.',
+      text: 'A blinking lamp can indicate a fault. Stop charging and check the manufacturer’s instructions before trying again.',
       guide: 'charge',
     },
   ],

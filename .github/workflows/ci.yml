@@ -23,5 +23,14 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+        env:
+          # Test-only public key. The browser suite blocks outbound traffic.
+          VITE_TENSORPASS_SITE_KEY: tpk_test_fixture_no_network
       - name: Check the offline build
         run: test -s dist/sw.js
+      - name: Check concurrent requests against the local build
+        run: npm run test:load
+      - name: Install pinned Playwright browsers
+        run: npx --no-install playwright install --with-deps chromium webkit
+      - name: Test the production build on desktop and emulated phones
+        run: npm run test:e2e

@@ -1,0 +1,35 @@
+name: Focal production monitor
+
+on:
+  schedule:
+    - cron: '13,43 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: focal-production-monitor
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.repository == 'udaykiransuram/focal-help' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Check search, walkthrough, AI Connect and diagnostics in Chrome
+        run: node scripts/monitor.mjs
+      - name: Add investigation steps on failure
+        if: failure()
+        run: |
+          echo '### Focal production check failed' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Check the failing step above. See [incident response](https://github.com/udaykiransuram/focal-help/blob/main/docs/operations.md) for triage and rollback.' >> "$GITHUB_STEP_SUMMARY"

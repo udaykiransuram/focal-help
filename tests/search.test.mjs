@@ -94,6 +94,8 @@ test('search and AI Connect keep destructive instructions out of card failure re
     'My camera prompts me to erase the card', 'I haven’t backed up my SD card and it says format',
     'My camera asked me to format my card', 'My card needs formatting', 'Format required on my card',
     'Format error', 'Formatting has failed', 'Unrecognized card', 'I accidentally formatted my SD card',
+    'Lost photos after a format', 'I lost all my photos', 'My photos are gone',
+    'How do I restore photos from my card?', 'Recover deleted pictures', 'Recover files after a transfer',
   ]) {
     assert.deepEqual(search(query).map(a => a.id), ['card'], query)
     const results = JSON.parse(await guideTools.callTool('search_guides', {query}))
