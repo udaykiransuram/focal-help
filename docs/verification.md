@@ -16,7 +16,13 @@ The [GitHub Actions workflow](../.github/workflows/ci.yml) installs locked depen
 
 ## Release checks performed locally
 
-The release passed 46 Node tests and 33 Playwright checks across desktop Chromium, emulated iPhone 13 WebKit and emulated Pixel 5 Chromium. Browser checks included all nine walkthroughs, offline reloads, blocked storage, a missing assistant bundle, sign-in cancellation and layouts from 320 to 1487 pixels wide. Automated accessibility checks found no violations across ten states at two widths. Manual accessibility evaluation and physical-device testing remain separate tasks.
+The release passed 46 Node tests and 33 Playwright checks across desktop Chromium, emulated iPhone 13 WebKit and emulated Pixel 5 Chromium. Browser checks included all nine walkthroughs, offline reloads, blocked storage, a missing assistant bundle, sign-in cancellation and layouts from 320 to 1487 pixels wide. Automated accessibility checks found no violations across ten states at two widths. Manual accessibility evaluation and physical iPhone testing remain pending.
+
+### Physical Android check
+
+On release `233822b`, Chrome on a physical OnePlus 15 ran the public site at 363 × 679 CSS pixels. Touch input opened the reconnection guide. Step two survived refresh and article navigation, the extra hint returned to the same step, and the summary reflected early resolution. “Lost photos after a format” returned the card guidance without an erase suggestion.
+
+One initial five-second wait elapsed while AI Connect was opening. On retry, a guest submitted one prepared question about step one. **Review current step** returned an explanation of airplane mode and Bluetooth and local network permissions. The cited article opened and returned to the same step. No page errors or horizontal overflow appeared during the completed checks. The camera itself remains fictional.
 
 ### One-minute walkthrough
 
