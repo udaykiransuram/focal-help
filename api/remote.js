@@ -2,6 +2,7 @@ import {createHash, timingSafeEqual} from 'node:crypto'
 import {setTimeout as pause} from 'node:timers/promises'
 import {getCache} from '@vercel/functions'
 import {cloudflareTurn} from './_turn.js'
+import {admission} from './_quota.js'
 
 // The relay holds opaque offers and answers only. Authorization to share a
 // camera happens between the devices, after they establish a private channel.
@@ -45,9 +46,10 @@ async function readBody(req) {
   return typeof body === 'string' ? JSON.parse(body) : body
 }
 
-export function createRemoteHandler({cache, origin, now = Date.now, turn = null}) {
-  // Regional counters are best effort across concurrent instances. These
-  // limits reduce abuse of short-lived credentials. They aren't billing caps.
+export function createRemoteHandler({cache, origin, now = Date.now, turn = null, admit}) {
+  // Only loopback development/test servers may use the in-memory counters.
+  if (!admit && !['127.0.0.1', 'localhost', '[::1]'].includes(new URL(origin).hostname))
+    throw new Error('Distributed limits required')
   async function take(key, limit, ttl) {
     const count = (await cache.get(key)) ?? 0
     if (!Number.isSafeInteger(count) || count >= limit) return false
@@ -69,8 +71,8 @@ export function createRemoteHandler({cache, origin, now = Date.now, turn = null}
   }
   const host = new URL(origin).host
   const writing = new Set()
-  // Avoid a remote cache write on every poll. These counters are per instance,
-  // bounded and best effort. The lower create limit also runs across the region.
+  // Reject excessive traffic before opening a database connection. Shared
+  // decisions below remain authoritative across functions and deployments.
   let minute
   const counters = new Map()
   return async function remote(req, res) {
@@ -104,12 +106,16 @@ export function createRemoteHandler({cache, origin, now = Date.now, turn = null}
     if (!valid(body)) return send(400)
     const {op, room, data, owner} = body
     const key = 'offer:' + digest(room)
-    // Reject simultaneous writes within one instance. The regional cache has
-    // no atomic claim primitive. The host must accept only one peer locally.
+    // Local fast path. Exclusive creation, answer and credential claims
+    // across instances live in the database, separate from the signaling cache.
     const write = op === 'ice' || op === 'create' || op === 'answer' || op === 'end'
     if (write && writing.has(key)) return send(409)
     if (write) writing.add(key)
     try {
+      if (admit) {
+        const status = await admit('request', ip, room)
+        if (status !== 200) return send(status)
+      }
       const creating = op === 'create' || (op === 'ice' && owner)
       const offer = creating ? await cache.get(key) : await readFresh(key)
       if (op === 'ice') {
@@ -121,23 +127,28 @@ export function createRemoteHandler({cache, origin, now = Date.now, turn = null}
           if (!offer || offer.closed || !(offer.until > now())) return send(404)
           if (await cache.get('answer:' + digest(room + ':' + offer.owner))) return send(409)
         }
-        const day = Math.floor(now() / 86400000)
-        if (!await take('ice:minute:' + client, 12, 60) ||
-            !await take('ice:day:' + digest(day + ':' + ip), 80, 86400) ||
-            !await take('ice:total:' + day, 400, 86400)) return send(429)
-        const used = 'ice:' + (owner ? 'camera:' : 'controller:') + digest(room)
-        if (!await take(used, 1, 180)) return send(409)
-        if (await readFresh(used) !== 1) return send(503)
+        const role = owner ? 'camera' : 'controller'
+        if (admit) {
+          const status = await admit(role, ip, room, () => res.setHeader('X-Focal-Relay-Budget','low'))
+          if (status !== 200) return send(status)
+        } else {
+          const day = Math.floor(now() / 86400000)
+          if (!await take('ice:minute:' + client, 12, 60) ||
+              !await take('ice:day:' + digest(day + ':' + ip), 80, 86400)) return send(429)
+          const used = 'ice:' + role + ':' + digest(room)
+          if (!await take(used, 1, 180)) return send(409)
+          if (await readFresh(used) !== 1) return send(503)
+        }
         // Do not store credentials in the shared pairing cache.
         const iceServers = await turn()
         return send(200, {iceServers})
       }
       if (op === 'create') {
         if (offer) return send(409)
-        const rateKey = 'creates:' + client
-        const creates = await cache.get(rateKey) || 0
-        if (creates >= 24) return send(429)
-        await cache.set(rateKey, creates + 1, {ttl:60, name:''})
+        if (admit) {
+          const status = await admit('create', ip, room)
+          if (status !== 200) return send(status)
+        } else if (!await take('creates:' + client, 24, 60)) return send(429)
         const record = {data, owner:digest(owner), until:now() + lifetime}
         await cache.set(key, record, {ttl:120, name:''})
         // A silent storage failure must not leave the owner displaying a dead QR.
@@ -163,7 +174,13 @@ export function createRemoteHandler({cache, origin, now = Date.now, turn = null}
       if (op === 'poll') return send(200, {data:reply ?? null})
       if (reply) return send(409)
       if (op === 'join') return send(200, {data:offer.data, remainingMs})
-      await cache.set(replyKey, data, {ttl:Math.ceil(remainingMs / 1000), name:''})
+      if (admit) {
+        const status = await admit('answer', ip, room)
+        if (status !== 200) return send(status)
+      }
+      const remaining = offer.until - now()
+      if (remaining <= 0) return send(410)
+      await cache.set(replyKey, data, {ttl:Math.ceil(remaining / 1000), name:''})
       if (await readFresh(replyKey) !== data) return send(503)
       return send(200)
     } catch {
@@ -177,5 +194,6 @@ export function createRemoteHandler({cache, origin, now = Date.now, turn = null}
 export default createRemoteHandler({
   origin:'https://focal-help.vercel.app',
   cache:getCache({namespace:'focal-remote-v1'}),
+  admit:admission(process.env.FOCAL_DATABASE_URL, process.env.FOCAL_QUOTA_KEY),
   turn:cloudflareTurn({keyId:process.env.TURN_KEY_ID, secret:process.env.TURN_KEY_API_TOKEN}),
 })

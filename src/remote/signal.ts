@@ -40,7 +40,8 @@ export async function signal(op: 'ice'|'create'|'join'|'answer'|'poll'|'end', ro
   const stop = () => cancel.abort()
   if (abort?.aborted) stop()
   abort?.addEventListener('abort',stop,{once:true})
-  const timer = setTimeout(stop,9000)
+  // ICE issuance includes both the admission gate and the TURN provider.
+  const timer = setTimeout(stop,op==='ice' ? 15_000 : 9000)
   try {
     const res = await fetch('/api/remote', {
       method:'POST',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store',

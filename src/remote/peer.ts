@@ -1,9 +1,12 @@
 import {invite, seal, signal, SignalError, unseal, type Invite, token} from './signal.ts'
 import {makePairLink} from './pairlink.ts'
 import {readPacket, type Packet} from './protocol.ts'
+import {watchConnection, type Connection} from './quality.ts'
+import {replacePreview} from './preview.ts'
 
 type Events = {
   relay?: (available:boolean)=>void
+  connection: (value:Connection)=>void
   ready: (url:string, expires:number)=>void
   verify: (code:string)=>void
   live: ()=>void
@@ -206,6 +209,8 @@ export class Peer {
     this.lastSeen=Date.now()
     this.deadline(30*60_000,'The 30-minute session has ended.')
     this.events.live()
+    watchConnection(this.conn,this.abort.signal,this.events.connection,
+      ()=>this.finish('Session ended at the 400 MB relay limit.'))
   }
 
   async approve(code:string, track:MediaStreamTrack) {
@@ -213,7 +218,7 @@ export class Peer {
        track.readyState!=='live' || this.channel?.readyState!=='open') return
     this.checkCode=''
     try {
-      await this.sender!.replaceTrack(track)
+      await replacePreview(this.sender!,track,this.abort.signal)
       if(this.finished) return
       this.send({kind:'live'})
       if(!this.finished) this.activate()
@@ -221,7 +226,7 @@ export class Peer {
   }
 
   async replace(track:MediaStreamTrack|null) {
-    if(this.host && this.allowed && !this.finished) await this.sender?.replaceTrack(track)
+    if(this.host && this.allowed && !this.finished && this.sender) await replacePreview(this.sender,track,this.abort.signal)
   }
 
   send(packet:Packet) {

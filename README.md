@@ -34,7 +34,9 @@ Use current browsers with WebRTC and internet access. The two phones can be in d
 4. Keep both pages visible. Use **Photo** or record a silent clip. Video, zoom and lens switching depend on hardware and browser support. Clips are limited to 60 seconds and 32 MB.
 5. Stop recording before tapping **End session**. Save the files on the camera phone before leaving or reloading. Hiding either live page ends the session, as does the 30-minute limit.
 
-The [pairing service](api/remote.js) holds encrypted connection details for up to two minutes. WebRTC tries a direct path or Cloudflare TURN. Cloudflare may handle encrypted traffic and network metadata. The controller could record the preview or see your network address. Focal requests no microphone access. Optional **AI framing tips** send text only. The AI cannot see or operate the camera.
+During a live session, open the connection row under the preview. **Direct** means the two devices are connected directly. **Relay** means at least one endpoint is using Cloudflare TURN. **Unknown** means the browser hasn't identified the active path. Round-trip time and recent packet loss help explain a delayed preview. The browser keeps those measurements on your device.
+
+The [pairing service](api/remote.js) holds encrypted connection details for up to two minutes. A separate database enforces [shared limits](docs/operations.md#shared-limits-and-bandwidth). Cloudflare may handle encrypted traffic and network metadata. The controller could record the preview or see your network address. Focal requests no microphone access. Optional **AI framing tips** send text only. The AI cannot see or operate the camera.
 
 ## How AI Connect works
 
@@ -69,7 +71,7 @@ See [browser and load tests](docs/verification.md#repeatable-browser-checks) for
 
 - **Sign-in** — Visitors can use AI Wallet or OpenRouter. Focal selects [OpenRouter’s free router](https://openrouter.ai/openrouter/free), so availability and responses vary.
 - **Guest answers** — Register your deployment domain in [TensorPass](https://plan.tensorpass.app/sites). Set the public `VITE_TENSORPASS_SITE_KEY` in `.env.local` for development and in the hosting environment before building. Without a [site key](https://github.com/tensorpass/aiconnect#the-site-key), the SDK warns that guest answers and TensorPass sign-in are unavailable. Never put provider secrets in a `VITE_` variable.
-- **TURN relay** — Set `TURN_KEY_ID` and `TURN_KEY_API_TOKEN` as sensitive server-side Vercel variables. See [relay operations](docs/operations.md#turn-relay). Without the pair, direct connections remain available.
+- **Production pairing** — Configure the private TURN credentials, a dedicated Neon database and a stable server-side quota key. Follow [relay operations](docs/operations.md#turn-relay) before deploying. Local development runs without those accounts.
 - **Hosting** — Deploy the repository root with the included [Vercel configuration](vercel.json). For a new domain, update [social previews](index.html), [reporting](src/monitoring.ts), the [error endpoint](api/client-error.js) and the [pairing API’s allowed origin](api/remote.js) together.
 
 ## Privacy and storage

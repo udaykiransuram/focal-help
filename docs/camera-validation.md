@@ -10,6 +10,7 @@ Follow the [pairing instructions](../README.md#take-a-group-photo-with-two-phone
 | --- | --- |
 | Permission and approval | Denying camera access leaves the camera off. On retry, only the camera phone needs to grant the site access. The controller sees no video before approval. A wrong code blocks **Allow control**. Declining ends the request. |
 | Pairing and capture | Start a fresh session, verify the six digits and approve. Check that the controller shows motion and triggers a photo. Save and reopen it on the camera phone. Try zoom, flip and a short silent video where supported. Record unavailable controls separately. |
+| Network path | Expand the connection row on each phone. Record Direct, Relay or Unknown and whether preview motion continues. Different networks can still connect directly. Only a Relay result verifies TURN on that call. |
 | Expiry and disconnect | Try an invitation after two minutes. Expect a new pairing to be required. In a live session, hide either page or tap **End session**. Confirm that video stops and the controller loses access. |
 
 ## What the comparison changed

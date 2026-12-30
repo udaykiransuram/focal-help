@@ -12,6 +12,8 @@ On failure the probe waits 20 seconds and starts over once. A second failure add
 
 ## Respond to a failed check
 
+The separate [pairing monitor](../.github/workflows/pairing-monitor.yml) runs at minute 17 every six hours UTC and supports manual runs on main. It pairs two isolated Chrome sessions on production using generated frames and requires a selected TURN transport on both peers. It checks approval, motion, the displayed path, shutter acknowledgement and disconnect. It saves no footage or invitation and never retries automatically. GitHub reports a stage on failure and a warning if the server reports low capacity. A warning appears in Actions, with no dedicated paging service. Physical devices still need [manual checks](camera-validation.md#two-phone-acceptance-checks).
+
 1. Open the failing run. A checkout, dependency or browser startup failure calls for checking the runner before changing the site. For a failed browser check, reproduce the named stage in a fresh tab.
 2. For **Home**, **Search** or **Guide**, compare the active Vercel deployment and alias with the last passing release. Check the build and the service worker version. Test a fresh browser and a returning visitor.
 3. For **TensorPass**, check the production public site key, SDK asset loading and site registration. During a provider incident, guide visitors to **Troubleshoot without AI**. Avoid automatic question resubmission.
@@ -38,6 +40,27 @@ Use a fresh browser tab on an iPhone in Safari and on Android in Chrome. Open [F
 
 Use a dedicated [Cloudflare TURN key](https://developers.cloudflare.com/realtime/turn/generate-credentials/). Store the ID and secret as sensitive Vercel production variables named `TURN_KEY_ID` and `TURN_KEY_API_TOKEN`. Never give them a `VITE_` prefix. Redeploy after changing either value. For rotation, confirm the new deployment works and allow 35 minutes for short-lived credentials to expire before retiring the previous key.
 
-The pairing function issues unique relay credentials for the two endpoints. The lifetime covers two minutes of pairing, 90 seconds of approval and 30 minutes of sharing. Network errors or a missing key fall back to direct connectivity. A direct-only connection can fail across networks. Check the provider dashboard for usage, service status and [billing](https://developers.cloudflare.com/realtime/turn/faq/). Issuance is capped on a best-effort basis at 12 requests per minute and 80 per UTC day per source address, with a shared 400 per UTC day. The regional cache can evict entries and uses non-atomic counters. These limits cannot guarantee a spending cap or prevent reuse of a temporary credential until it expires.
+The pairing function issues unique 35-minute relay credentials for the two endpoints. The lifetime covers two minutes of pairing, 90 seconds of approval and 30 minutes of sharing. A provider error or a relay budget denial allows WebRTC to try direct connectivity. Restricted networks can block direct traffic. A database outage blocks new pairings to protect the quota. Existing live connections work independently.
 
 After a local production build, run `FOCAL_TURN_TEST=1 npm run test:e2e -- e2e/pairing.spec.ts --project=desktop` only for a deliberate check against the public Focal release. This uses generated frames and forces relayed connections on both peers. The selected transport must have a successful relay candidate on each side. It consumes real relay bandwidth. Keep traces, request bodies, invitations, short codes, credentials and media out of support logs.
+
+## Shared limits and bandwidth
+
+Connect a dedicated Neon Postgres database to production as `FOCAL_DATABASE_URL`. Set `FOCAL_QUOTA_KEY` to 32 random bytes encoded as 64 lowercase hex characters in a sensitive server variable. Keep it stable across database password rotations. Changing it resets per-source and invitation fingerprints, so drain the old deployment and outstanding invitations first. Keep all database and TURN credentials out of client variables.
+
+For the initial deployment or an updated [migration](../scripts/limits.sql), pass `--build-env FOCAL_QUOTA_MIGRATE=1` to `vercel deploy --prod --skip-domain`. The migration preserves counters and the operator switch. Every production build checks the relay query without spending a ticket, then requires exactly one of eight simultaneous answer claims to succeed. Inspect the logs and promote the staged build only if verified. Use the production hostname for pairing.
+
+| Shared scope | Maximum |
+| --- | --- |
+| Per source | 420 valid requests and 24 creations per UTC minute |
+| Per invitation | One creation, answer and TURN credential per role, with 180-second claim retention |
+| TURN per source | 12 credentials per UTC minute and 80 per UTC day |
+| TURN across all deployments | 100 credentials per UTC day and 1,200 over today and the previous 31 UTC days |
+
+Postgres serializes budget decisions and reserves capacity before calling Cloudflare. Failed provider calls and unused credentials count. The database stores keyed fingerprints for source and room limits, never raw addresses, pairing codes, signaling data or footage. Expired counters stop applying immediately and are removed in batches on requests. Aggregate counts are pruned on relay requests. The four scheduled checks per day can use 256 reservations in 32 days. That leaves up to 472 fully provisioned pairs before failures, manual checks or unused invitations.
+
+The preview sender requests up to 1.2 Mbps at 24 fps, leaving captures unchanged. On a reported relay path, a browser reporting transport bytes warns at 350 MB and ends the session at 400 MB. Either peer can trigger this. Counters include earlier direct traffic on that transport. Browsers may omit statistics or ignore settings.
+
+These are application safeguards. They cannot enforce a provider invoice ceiling. Check [Cloudflare usage](https://developers.cloudflare.com/realtime/turn/analytics/) and [billing](https://developers.cloudflare.com/realtime/turn/faq/) separately. The 1,000 GB allowance is shared with other Realtime usage. Existing credentials may be reused outside the app until expiry, and accounting includes traffic outside the app counters.
+
+Run `node scripts/quota-admin.mjs status` with the production database variable in a trusted terminal. At 80% of either allowance, compare reservations with provider usage. To stop new credentials immediately run the same command with `pause`. Use `resume` to reopen after investigating. Both operations preserve the usage history. If a network cannot reach the database, use the dedicated Neon SQL editor to run `UPDATE public.focal_relay_policy SET enabled = false WHERE singleton` or change the value to `true` to resume. Already issued credentials remain valid. Roll back only to a release that enforces the same shared gate.

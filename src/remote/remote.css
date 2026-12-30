@@ -63,6 +63,18 @@
 .rc-code { font-size:34px; padding-inline-start:.28em; user-select:all; -webkit-user-select:all }
 .rc-rail:has(.pair-code) h2 { text-align:center }
 .rc-rail:has(.pair-code) .rc-note { text-align:center }
+.rc-connection { border-bottom:1px solid var(--line); font-size:14px; font-variant-numeric:tabular-nums }
+.rc-connection summary { justify-content:flex-start; flex-wrap:wrap; gap:3px 7px }
+.rc-connection summary:focus-visible { outline:3px solid var(--accent); outline-offset:3px }
+.rc-connection summary svg:first-child { stroke-width:2.5; color:var(--muted) }
+.rc-connection summary[data-quality=Good] svg:first-child { color:#087045 }
+.rc-connection summary[data-quality=Fair] svg:first-child { color:#935200 }
+.rc-connection summary:is([data-quality=Poor],[data-quality=Interrupted]) { color:#a1300a }
+.rc-connection summary:is([data-quality=Poor],[data-quality=Interrupted]) svg:first-child { color:inherit }
+.rc-connection[open] summary svg:last-child { transform:rotate(180deg) }
+.rc-connection p { margin:0 0 9px }
+.rc-route { margin-left:auto; color:var(--ink) }
+.rc-delay { color:var(--muted); font-weight:470 }
 .rc-zoom { display:flex; gap:12px; font-size:14px; font-weight:600 }
 .rc-zoom input { flex:auto; min-width:0; accent-color:var(--accent); height:44px }
 .rc-zoom span { width:4.5ch; font-variant-numeric:tabular-nums }
@@ -94,6 +106,7 @@
   .rc-live .rc-screen.is-on { height:clamp(220px,39svh,450px) }
   .rc-live h1,.rc-live .rc-rail>h2,.rc-screen:not(.is-on) .rc-marks { display:none }
   .rc-live .rc-head { margin-bottom:6px }
+  .rc-live .rc-connection { margin-top:-10px }
   .rc-live .rc-controls { display:flex; flex-direction:column }
   .rc-live .rc-controls .rc-note { text-align:center }
   .rc-overlay { top:8px; left:10px; right:10px }

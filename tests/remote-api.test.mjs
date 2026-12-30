@@ -14,7 +14,7 @@ const answer = {op:'answer', room, data:bytes(1500)}
 const poll = {op:'poll', room, owner}
 const end = {op:'end', room, owner}
 
-function relay(turn = null) {
+function relay(turn = null, admit) {
   let time = 120_000
   const entries = new Map()
   // Deliberately ignore TTLs to test the absolute expiry even after stale reads.
@@ -23,7 +23,7 @@ function relay(turn = null) {
     set(key, value, options) { entries.set(key, {value, options}) },
     delete(key) { entries.delete(key) },
   }
-  const make = () => createRemoteHandler({origin, cache, turn, now:() => time})
+  const make = () => createRemoteHandler({origin, cache, turn, admit, now:() => time})
   const handler = make()
   async function post(body, {method = 'POST', url = '/api/remote', headers, stream, server = handler} = {}) {
     const req = stream ? Readable.from(stream) : {body}
@@ -44,6 +44,40 @@ function relay(turn = null) {
   }
   return {post, entries, cache, make, advance(ms) { time += ms }}
 }
+
+test('a disabled relay budget never mints credentials and still permits a direct handshake', async () => {
+  const actions = []
+  const {post} = relay(async () => assert.fail('Relay disabled'), async action => {
+    actions.push(action)
+    return ['camera','controller'].includes(action) ? 429 : 200
+  })
+  assert.equal(await post({op:'ice',room,owner}),429)
+  assert.deepEqual(await post(create),{ok:true})
+  assert.equal((await post(join)).data,create.data)
+  assert.equal(await post({op:'ice',room}),429)
+  assert.deepEqual(await post(answer),{ok:true})
+  assert.equal((await post(poll)).data,answer.data)
+  assert.deepEqual(await post(end),{ok:true})
+  assert.deepEqual(actions,['request','camera','request','create','request','request','controller',
+    'request','answer','request','request'])
+})
+
+test('every instance asks the shared gate before issuance and fails closed on an outage', async () => {
+  let mints = 0
+  let attempts = 0
+  const {post,make} = relay(async () => { mints++; return [] }, async action => {
+    if (action === 'request') return 200
+    if (action !== 'camera') throw Error('private details')
+    return ++attempts === 1 ? 200 : 409
+  })
+  const results = await Promise.all(Array.from({length:12}, () => post({op:'ice',room,owner},{server:make()})))
+  assert.equal(results.filter(response => response.ok).length,1)
+  assert.equal(results.filter(response => response === 409).length,11)
+  assert.equal(mints,1)
+  assert.equal(await post(create),503)
+  assert.equal(await relay(null,async () => 429).post(poll),429)
+  assert.throws(()=>createRemoteHandler({origin:'https://focal-help.vercel.app'}), /Distributed/)
+})
 
 test('two instances share only an opaque offer and answer, never a raw owner credential', async () => {
   const {post, make, advance, entries} = relay()

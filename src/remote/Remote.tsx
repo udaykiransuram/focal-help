@@ -1,7 +1,8 @@
 import {useEffect, useLayoutEffect, useRef, useState, type RefObject} from 'react'
 import {
-  ArrowLeft, ArrowRight, Camera as CameraIcon, Check, CircleStop, Download,
+  Activity, ArrowLeft, ArrowRight, Camera as CameraIcon, Check, ChevronDown, CircleStop, Download,
   Copy, FlipHorizontal2, Globe2, Grid3X3, Link2, LockKeyhole, MicOff, QrCode, Send, Smartphone, Sparkles, Trash2, Video, X,
+  Signal, SignalLow, SignalMedium, SignalZero,
 } from 'lucide-react'
 import {readPairLink} from './pairlink.ts'
 import type {Invite} from './signal.ts'
@@ -30,6 +31,27 @@ function CompositionGrid({video}:{video:RefObject<HTMLVideoElement|null>}) {
     return ()=>{observer.disconnect();el.removeEventListener('resize',fit)}
   },[video])
   return <div aria-hidden="true" className="rc-grid" style={size}/>
+}
+
+function ConnectionDetails({connection}:{connection:Session['connection']}) {
+  const {quality='Checking',route='Unknown',latencyMs,lossPercent}=connection ?? {}
+  const Icon={Good:Signal,Fair:SignalMedium,Poor:SignalLow,Interrupted:SignalZero,Unavailable:Activity,Checking:Activity}[quality]
+  return <details className="rc-connection">
+    <summary data-quality={quality}>
+      <Icon size={20} aria-hidden="true"/>
+      <span aria-live="polite" aria-atomic="true"><span className="sr-only">Connection quality </span>{quality}</span>
+      {latencyMs!==undefined && <span className="rc-delay">{latencyMs} ms<span className="sr-only"> round trip</span></span>}
+      <span className="rc-route"><span className="sr-only">Network path </span><span data-testid="connection-path">{route}</span></span>
+      <ChevronDown size={17} aria-hidden="true"/>
+    </summary>
+    <p className="rc-note">{route==='Relay' ? 'Video travels through a Cloudflare TURN relay.' :
+      route==='Direct' ? 'Video travels directly between devices.' : 'This browser hasn’t reported the current network path.'}</p>
+    <p className="rc-note">
+      {latencyMs===undefined ? 'Round-trip time unavailable.' : `Round-trip time is ${latencyMs} ms.`}
+      {' '}{lossPercent===undefined ? 'Packet loss unavailable.' : `Recent video packet loss is ${lossPercent}%.`}
+    </p>
+    {(quality==='Poor' || quality==='Interrupted') && <p className="rc-note">Check both connections. Wait for the preview to catch up before taking a photo.</p>}
+  </details>
 }
 
 function Controls({session:s}:{session:Session}) {
@@ -151,7 +173,8 @@ function RemoteSession({link,join,ask,protectAlbum}:{link:Invite|null;join:(link
   const live=phase==='live'
   const videoOn=(host && active && (!s.byLink || !!s.info)) || live
   const title=phase==='ended'?'Session ended':host?'Camera remote':'Remote control'
-  const status=s.info?.recording?'Recording':live?'Live':videoOn?'Private preview':host?'Camera off':'Waiting for camera'
+  const interrupted=live && s.connection?.quality==='Interrupted'
+  const status=s.info?.recording?'Recording':interrupted?'Interrupted':live?'Live':videoOn?'Private preview':host?'Camera off':'Waiting for camera'
   const leaveDialog=useRef<HTMLDialogElement>(null)
   const destination=useRef('')
   useLayoutEffect(()=>{
@@ -179,7 +202,7 @@ function RemoteSession({link,join,ask,protectAlbum}:{link:Invite|null;join:(link
         <video aria-label={host?'Local camera preview':'Live camera preview'} ref={s.video} playsInline autoPlay muted/>
         {!videoOn && <div className="rc-still" aria-hidden="true"/>}
         <div className="rc-overlay">
-          <span className="rc-badge"><i className={s.info?.recording?'recording':live?'online':''}/>{status}</span>
+          <span className="rc-badge"><i className={s.info?.recording?'recording':live&&!interrupted?'online':''}/>{status}</span>
           {live ? <button aria-label="Composition grid" aria-pressed={grid} onClick={()=>setGrid(v=>!v)}><Grid3X3/></button> : <MicOff/>}
         </div>
         {grid && live && <CompositionGrid video={s.video}/>}
@@ -214,6 +237,8 @@ function RemoteSession({link,join,ask,protectAlbum}:{link:Invite|null;join:(link
         {phase==='confirm' && (host?<Approve session={s}/>:<ControllerCode code={s.code}/>)}
         {live && s.info && <>
           <h2>{host?'Camera connected':'Camera controls'}</h2>
+          <ConnectionDetails connection={s.connection}/>
+          {s.connection?.usageWarning && <p role="alert">Near the 400 MB relay limit. Stop recording now to keep your clip.</p>}
           <p className="rc-note">{host?'Your controller can see and operate this camera.':'Save photos and clips on the camera phone.'}</p>
           <Controls session={s}/>
           <details className="rc-advice">

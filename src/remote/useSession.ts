@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState} from 'react'
 import {Camera, type CameraInfo, type Shot} from './media.ts'
 import {Peer} from './peer.ts'
+import type {Connection} from './quality.ts'
 import type {Invite} from './signal.ts'
 import type {Command, Packet} from './protocol.ts'
 
@@ -13,6 +14,7 @@ export function useSession(invite:Invite|null) {
   const [byLink,setByLink]=useState(false)
   const [approving,setApproving]=useState(false)
   const [relay,setRelay]=useState<boolean>()
+  const [connection,setConnection]=useState<Connection>()
   const [qr,setQR]=useState<{url:string;expiresAt:number}|null>(null)
   const [info,setInfo]=useState<CameraInfo>()
   const [code,setCode]=useState('')
@@ -60,6 +62,7 @@ export function useSession(invite:Invite|null) {
     setQR(null)
     setCode('')
     setInfo(undefined)
+    setConnection(undefined)
     setApproving(false)
     block(false)
     warn('')
@@ -217,6 +220,7 @@ export function useSession(invite:Invite|null) {
       }
       const link=new Peer(invite,{
         relay:(available:boolean)=>{if(session===generation.current) setRelay(available)},
+        connection:value=>{if(session===generation.current && live.current) setConnection(value)},
         ready:(url,expiresAt)=>{setQR({url,expiresAt});change('scan')},
         verify:digits=>{setQR(null);setCode(digits);change('confirm')},
         live:()=>{
@@ -264,5 +268,5 @@ export function useSession(invite:Invite|null) {
       }
     }
   }
-  return {phase,byLink,approving,relay,qr,code,info,failure,message,album,full,video,host,playBlocked,play,start,command,approve,end,remove}
+  return {phase,byLink,approving,relay,connection,qr,code,info,failure,message,album,full,video,host,playBlocked,play,start,command,approve,end,remove}
 }

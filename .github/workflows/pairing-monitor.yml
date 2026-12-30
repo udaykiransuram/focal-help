@@ -1,0 +1,31 @@
+name: Focal live pairing monitor
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: focal-pairing-monitor
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.repository == 'udaykiransuram/focal-help' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Pair two isolated Chrome sessions through TURN
+        timeout-minutes: 3
+        run: node scripts/monitor-pairing.mjs

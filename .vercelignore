@@ -12,4 +12,5 @@ test-results/
 playwright-report/
 blob-report/
 scripts/monitor.mjs
+scripts/monitor-pairing.mjs
 scripts/check-load.mjs

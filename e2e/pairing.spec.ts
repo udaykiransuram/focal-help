@@ -124,10 +124,14 @@ async function relayCount(page: Page) {
 function state(page: Page) {
   return page.evaluate(() => {
     const {requests, audio, lens, frames, zoom, tracks, peers} = (window as Window & {fixtureDevice?:Device}).fixtureDevice!
+    const sender=peers.flatMap(p => p.getSenders()).find(s => s.track?.readyState==='live')
+    const encodings=sender?.getParameters().encodings
     return {
       requests, audio, lens, frames, zoom,
       live: tracks.filter(t => t.readyState === 'live').length,
-      sending: peers.some(p => p.getSenders().some(s => s.track?.readyState === 'live')),
+      sending: !!sender,
+      previewLimited: !!encodings?.length && encodings.every(e => (e.maxFramerate??Infinity)<=24)
+        && encodings.reduce((n,e)=>n+(e.maxBitrate??Infinity),0)<=1_200_000,
       open: peers.filter(p => p.signalingState !== 'closed').length,
       overflow: document.documentElement.scrollWidth - innerWidth,
     }
@@ -258,6 +262,7 @@ for (const scenario of ['decline', 'qr', 'link'] as const) {
       const input = host.getByLabel('Controller code', {exact:true})
       await input.fill(code === '000000' ? '111111' : '000000')
       await expect(button(host, 'Allow control')).toBeDisabled()
+      for (const page of [host,guest]) await expect(page.getByTestId('connection-path')).toHaveCount(0)
       expect(await state(host)).toMatchObject({audio:false, requests:byLink ? 0 : 1, live:byLink ? 0 : 1, sending:false})
       expect(await state(guest)).toMatchObject({requests:0, live:0})
       const key = invite.hash.split('/').at(-1)!
@@ -279,6 +284,17 @@ for (const scenario of ['decline', 'qr', 'link'] as const) {
         if (relay) {
           for (const page of [host, guest]) expect(await relayCount(page)).toBeGreaterThan(0)
         }
+        stage = 'preview encoding limits'
+        expect((await state(host)).previewLimited).toBe(true)
+        stage = 'live connection details'
+        for (const page of [host,guest]) {
+          await expect(page.getByTestId('connection-path')).toHaveText(relay?'Relay':'Direct')
+        }
+        const summary = guest.locator('.rc-connection summary')
+        await summary.tap()
+        await expect(guest.getByText(/round-trip time/i)).toBeVisible()
+        expect((await state(guest)).overflow).toBe(0)
+        await summary.tap()
         expect(await state(guest)).toMatchObject({requests:0, overflow:0})
         await button(guest, 'Composition grid').tap()
         const grid = await guest.locator('.rc-grid').boundingBox()
@@ -290,6 +306,17 @@ for (const scenario of ['decline', 'qr', 'link'] as const) {
         await button(guest, 'Flip camera').tap()
         await expect.poll(() => previewColor(guest), {timeout:10_000}).toBe('green')
         expect(await state(host)).toMatchObject({requests:2, audio:false, lens:'user', live:1})
+        stage = 'preview encoding limits after lens switch'
+        expect((await state(host)).previewLimited).toBe(true)
+        if (byLink && !relay) {
+          stage = 'missing browser statistics'
+          await guest.evaluate(() => {
+            const {peers} = (window as Window & {fixtureDevice?:Device}).fixtureDevice!
+            for (const peer of peers) peer.getStats=async()=>{throw new Error('Unavailable')}
+          })
+          await expect(guest.getByTestId('connection-path')).toHaveText('Unknown',{timeout:7000})
+          await expect(summary).toContainText('Unavailable')
+        }
         stage = 'still capture'
         await button(guest, 'Take photo').tap()
         const photo = await save(host, 'Save photo')
@@ -316,6 +343,7 @@ for (const scenario of ['decline', 'qr', 'link'] as const) {
       }
       for (const page of [host, guest]) {
         await expect(ended(page)).toBeVisible({timeout:10_000})
+        await expect(page.getByTestId('connection-path')).toHaveCount(0)
         await expect.poll(() => state(page)).toMatchObject({live:0, open:0})
         expect((await page.pageErrors()).map(e => e.name)).toEqual([])
       }
