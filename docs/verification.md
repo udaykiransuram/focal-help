@@ -16,7 +16,7 @@ The [GitHub Actions workflow](../.github/workflows/ci.yml) installs locked depen
 
 ## Release checks performed locally
 
-The camera remote build passed 78 Node tests and 48 Playwright checks across desktop Chrome, emulated iPhone 13 WebKit and emulated Pixel 5 Chrome. Browser checks included all nine walkthroughs, offline reloads, blocked storage, a missing assistant bundle, sign-in cancellation and layouts from 320 to 1487 pixels wide. Automated accessibility checks found no violations across ten states at two widths. Manual accessibility evaluation and physical iPhone testing remain pending.
+The camera remote build passed 79 Node tests and 48 Playwright checks across desktop Chrome, emulated iPhone 13 WebKit and emulated Pixel 5 Chrome. Browser checks included all nine walkthroughs, offline reloads, blocked storage, a missing assistant bundle, sign-in cancellation and layouts from 320 to 1487 pixels wide. Automated accessibility checks found no violations across ten states at two widths. Manual accessibility evaluation and physical iPhone testing remain pending.
 
 ### Camera remote
 
@@ -24,7 +24,9 @@ The [two-device tests](../e2e/pairing.spec.ts) decode the rendered QR code or co
 
 ### Remote check on physical Android
 
-On release `4a19f92`, a OnePlus running Chrome opened a private controller invitation. The camera in the isolated Mac browser was a generated canvas stream. WebRTC stats confirmed that the selected connection used TURN. Browser automation on the phone adjusted zoom, switched the generated image, triggered a still and a silent clip, and ended both sessions. This exercised the remote controls in Android Chrome. It did not test the optical camera or a second physical phone.
+On release `4a19f92`, a OnePlus running Chrome opened a private controller invitation. The camera in the isolated Mac browser was a generated canvas stream. WebRTC stats confirmed that the selected connection used TURN. Browser automation on the phone adjusted zoom, switched the generated image, triggered a still and a silent clip, and ended both sessions. This exercised the remote controls in Android Chrome. This first controller check used no physical camera.
+
+On release `188ac02` the OnePlus ran in the camera role. With a generated source, it transmitted video over TURN to a second Chrome session with a mobile viewport. Automation confirmed the live preview, zoom, lens switching, photo and silent video capture, and teardown. With the **real rear camera**, the owner started the camera and approved the controller. The Mac decoded the QR from the phone display, confirmed a selected TURN transport, measured silent playback advancing, ended the session and checked that the phone's track stopped. No real frame was saved or analyzed. Tests used one physical Android phone and a Mac, without a second physical phone, a physical iPhone, an optical scan or a geographically distant participant. Real lens switching and capture remain unverified.
 
 ### Physical Android check
 

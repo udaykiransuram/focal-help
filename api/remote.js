@@ -1,4 +1,5 @@
 import {createHash, timingSafeEqual} from 'node:crypto'
+import {setTimeout as pause} from 'node:timers/promises'
 import {getCache} from '@vercel/functions'
 import {cloudflareTurn} from './_turn.js'
 
@@ -53,6 +54,19 @@ export function createRemoteHandler({cache, origin, now = Date.now, turn = null}
     await cache.set(key, count + 1, {ttl, name:''})
     return true
   }
+  // A cache miss can be transient immediately after a regional write. Read
+  // again before discarding a good offer. Never replay or extend a write,
+  // overwrite a competing value, or retry an explicit closed marker.
+  async function readFresh(key) {
+    let result
+    for (const delay of [0, 75, 200, 450]) {
+      if (delay) await pause(delay)
+      try { result = await cache.get(key) }
+      catch (error) { if (delay === 450) throw error }
+      if (result != null) break
+    }
+    return result
+  }
   const host = new URL(origin).host
   const writing = new Set()
   // Avoid a remote cache write on every poll. These counters are per instance,
@@ -96,7 +110,8 @@ export function createRemoteHandler({cache, origin, now = Date.now, turn = null}
     if (write && writing.has(key)) return send(409)
     if (write) writing.add(key)
     try {
-      const offer = await cache.get(key)
+      const creating = op === 'create' || (op === 'ice' && owner)
+      const offer = creating ? await cache.get(key) : await readFresh(key)
       if (op === 'ice') {
         if (!turn) return send(200, {iceServers:[]})
         // A host requests before creating an offer. A controller requests
@@ -112,7 +127,7 @@ export function createRemoteHandler({cache, origin, now = Date.now, turn = null}
             !await take('ice:total:' + day, 400, 86400)) return send(429)
         const used = 'ice:' + (owner ? 'camera:' : 'controller:') + digest(room)
         if (!await take(used, 1, 180)) return send(409)
-        if (await cache.get(used) !== 1) return send(503)
+        if (await readFresh(used) !== 1) return send(503)
         // Do not store credentials in the shared pairing cache.
         const iceServers = await turn()
         return send(200, {iceServers})
@@ -126,7 +141,7 @@ export function createRemoteHandler({cache, origin, now = Date.now, turn = null}
         const record = {data, owner:digest(owner), until:now() + lifetime}
         await cache.set(key, record, {ttl:120, name:''})
         // A silent storage failure must not leave the owner displaying a dead QR.
-        const saved = await cache.get(key)
+        const saved = await readFresh(key)
         if (saved?.data !== data || saved?.owner !== record.owner) return send(503)
         return send(200)
       }
@@ -149,7 +164,7 @@ export function createRemoteHandler({cache, origin, now = Date.now, turn = null}
       if (reply) return send(409)
       if (op === 'join') return send(200, {data:offer.data, remainingMs})
       await cache.set(replyKey, data, {ttl:Math.ceil(remainingMs / 1000), name:''})
-      if (await cache.get(replyKey) !== data) return send(503)
+      if (await readFresh(replyKey) !== data) return send(503)
       return send(200)
     } catch {
       return send(503)

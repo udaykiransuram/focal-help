@@ -1,6 +1,6 @@
 # Camera guide review
 
-**Physical testing is pending.** Twelve guides illustrate a fictional compact camera and companion app. The [Fujifilm X100VI owner’s manual](https://fujifilm-dsc.com/en/manual/x100vi/) provides a real compact camera for comparison. Use the manual for the exact model and firmware when working with a real camera. The thirteenth guide covers Focal’s [two-phone remote](https://focal-help.vercel.app/remote), which controls the camera in a phone through its browser.
+**The [OnePlus preview check](verification.md#remote-check-on-physical-android) passed. Two physical phones and a physical compact camera still need validation.** Twelve guides illustrate a fictional compact camera and companion app. The [Fujifilm X100VI owner’s manual](https://fujifilm-dsc.com/en/manual/x100vi/) provides a real compact camera for comparison. Use the manual for the exact model and firmware when working with a real camera. The thirteenth guide covers Focal’s [two-phone remote](https://focal-help.vercel.app/remote), which controls the camera in a phone through its browser.
 
 ## Two-phone acceptance checks
 

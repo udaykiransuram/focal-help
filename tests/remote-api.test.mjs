@@ -176,3 +176,31 @@ test('TURN quota spans instances and a stale room cannot issue a controller cred
   advance(60_000)
   assert.equal((await post(ticket())).ok,true)
 })
+
+test('transient cache misses after writing an offer, answer or relay permit do not break pairing', async () => {
+  let issued = 0
+  const {post, cache, entries} = relay(async () => { issued++; return [] })
+  const get = cache.get
+  const set = cache.set
+  const pending = new Set()
+  const writes = new Set()
+  cache.set = (key, ...values) => {
+    if (key.startsWith('offer:') || key.startsWith('answer:') || key.startsWith('ice:camera:')) {
+      assert.equal(writes.has(key),false)
+      writes.add(key)
+      pending.add(key)
+    }
+    set(key, ...values)
+  }
+  cache.get = key => pending.delete(key) ? undefined : get(key)
+  assert.equal((await post({op:'ice',room,owner})).ok,true)
+  assert.equal(issued,1)
+  assert.equal((await post(create)).ok,true)
+  const key = [...entries.keys()].find(k=>k.startsWith('offer:'))
+  pending.add(key)
+  assert.equal((await post(join)).data,create.data)
+  assert.equal((await post(answer)).ok,true)
+  assert.equal((await post(poll)).data,answer.data)
+  assert.equal(writes.size,3)
+  assert.equal(entries.get(key).value.until,240000)
+})
