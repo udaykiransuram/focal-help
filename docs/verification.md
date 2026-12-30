@@ -16,7 +16,7 @@ The [GitHub Actions workflow](../.github/workflows/ci.yml) installs locked depen
 
 ## Release checks performed locally
 
-The camera remote build passed 165 Node tests and 49 Playwright checks across desktop Chrome, emulated iPhone 13 WebKit and emulated Pixel 5 Chrome. Browser checks included all nine walkthroughs, offline reloads, blocked storage, a missing assistant bundle, sign-in cancellation and layouts from 320 to 1487 pixels wide. Automated accessibility checks found no violations across ten states at two widths. Manual accessibility evaluation and physical iPhone testing remain pending.
+The camera remote build passed 170 Node tests and 52 Playwright checks across desktop Chrome, emulated iPhone 13 WebKit and emulated Pixel 5 Chrome. Browser checks included all nine walkthroughs, offline reloads, blocked storage, a missing assistant bundle, sign-in cancellation and layouts from 320 to 1487 pixels wide. Automated accessibility checks found no violations across ten states at two widths. Manual accessibility evaluation and physical iPhone testing remain pending.
 
 ### Camera remote
 
@@ -35,6 +35,16 @@ Use the [two-phone checklist](camera-validation.md#two-phone-acceptance-checks) 
 - **Timer and Draw** — Check that cancellation on either phone stops a pending burst. Confirm that both previews show the same marks and that the saved image is clean.
 - **Director and Command** — Keep frame analysis and command review local. Check that only an explicit AI request sends scene measurements as text, and that a reviewed command waits for **Run command**.
 - **Original transfer** — Compare the saved JPEGs byte for byte after approval. Check declines, unaccepted offers, the 12 MB limit and video exclusion. Record whether the camera provided a still or the browser used a video frame.
+
+### Slow connections
+
+Live checks during development encountered intermittent setup timeouts. Initial one-use signaling requests now have a 24-second limit within the existing setup deadline. The controller can retry the invitation read once on a network or server failure. It cannot retry an expired invitation, claim a second answer, or automatically request another relay credential. The browser tests simulate a temporary 503 on the initial read and cancellation of a stalled private invitation. Neither case requires a real outage.
+
+### Live Director checks
+
+On [the camera tools release](https://github.com/udaykiransuram/focal-help/commit/8b69642a4cb22ef3353b88427b12003349667e91), a paired browser measured a generated scene on the deployed app. It showed 67% brightness, 27% contrast and 0% near-white pixels. The strongest detail was 74% from the left and 52% from the top. Opening the Director in automated Chrome offered account sign-in. **Back to camera** returned to the live session, where drawing, capture and sharing still worked.
+
+In a separate browser that offered a free guest answer, the same Director question was entered through **Ask AI** on the live camera page. TensorPass searched for “remote shutter”, cited the remote guide and offered suggestions about fill lighting and framing. Only the text of the generated question was entered. This checks the live provider separately from the paired button test with the scripted wallet. The free allowance in that browser is now used up. The timer, local frame analysis, reviewed commands, shared drawing and file transfer work without an AI account.
 
 ### Remote check on physical Android
 

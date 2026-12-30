@@ -44,6 +44,7 @@ export class Peer {
   private host:boolean
   private finished = false
   private used = false
+  private createAttempted = false
   private allowed = false
   private checkCode = ''
   private expiry?:number
@@ -160,7 +161,9 @@ export class Peer {
         await this.configure()
         if(this.finished) return
         const data=await this.local('offer')
+        if(this.finished) return
         const expires=Date.now()+120_000
+        this.createAttempted=true
         await signal('create',room,{owner:this.owner,data},abort)
         if(this.finished) return
         this.events.ready(makePairLink(room,this.link.key,location.origin),expires)
@@ -260,7 +263,7 @@ export class Peer {
   }
 
   private forget() {
-    if(!this.host || this.used) return
+    if(!this.host || !this.createAttempted || this.used) return
     this.used=true
     void signal('end',this.link.room,{owner:this.owner}).catch(()=>{})
   }

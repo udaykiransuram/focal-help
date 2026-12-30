@@ -55,6 +55,33 @@ test('the guides remain usable when the remote module is unavailable', async ({p
   await expect(page.getByRole('combobox',{name:'Search help articles'})).toBeVisible()
 })
 
+test('a slow private invitation can be cancelled before opening the camera', async ({page,baseURL}) => {
+  const attempts = await denyCamera(page,baseURL!)
+  const pending = Promise.withResolvers<void>()
+  const operations:string[] = []
+  await page.route('**/api/remote', async route => {
+    operations.push(route.request().postDataJSON().op)
+    await pending.promise
+    await route.abort().catch(()=>{})
+  })
+  try {
+    await page.goto('/remote')
+    await page.clock.install()
+    await page.getByRole('button',{name:'Invite by link',exact:true}).click()
+    await expect.poll(()=>operations).toEqual(['ice'])
+    await page.clock.fastForward(8_500)
+    await expect(page.getByText(/still connecting/i)).toBeVisible()
+    await page.getByRole('button',{name:'End session',exact:true}).click()
+    pending.resolve()
+    await expect(page.getByRole('heading',{name:'Session ended'})).toBeVisible()
+    await page.clock.fastForward(45_000)
+    expect((await attempts()).audioRequests).toEqual([])
+    expect(operations).toEqual(['ice'])
+  } finally {
+    pending.resolve()
+  }
+})
+
 test('both pairing actions fit the initial OnePlus viewport without starting a camera', async ({page, baseURL}) => {
   const attempts = await denyCamera(page, baseURL!)
   await page.setViewportSize({width:363,height:679})

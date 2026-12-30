@@ -34,20 +34,46 @@ export async function unseal(link: Invite, type: 'offer'|'answer', value: string
 
 export class SignalError extends Error {}
 
-export async function signal(op: 'ice'|'create'|'join'|'answer'|'poll'|'end', room: string,
+type Operation = 'ice'|'create'|'join'|'answer'|'poll'|'end'
+class TemporaryFailure extends Error {}
+
+export async function signal(op: Operation, room: string,
+    payload: {owner?: string; data?:string}, abort?:AbortSignal) {
+  abort?.throwIfAborted()
+  try {
+    return await request(op,room,payload,abort)
+  } catch(error) {
+    // Only joining is a read without its own polling loop. A lost response
+    // to an exclusive operation may still have consumed the claim.
+    if(op!=='join' || !(error instanceof TemporaryFailure)) throw error
+    abort?.throwIfAborted()
+    return request(op,room,payload,abort)
+  }
+}
+
+async function request(op: Operation, room: string,
     payload: {owner?: string; data?:string}, abort?:AbortSignal) {
   const cancel = new AbortController()
   const stop = () => cancel.abort()
   if (abort?.aborted) stop()
   abort?.addEventListener('abort',stop,{once:true})
-  // ICE issuance includes both the admission gate and the TURN provider.
-  const timer = setTimeout(stop,op==='ice' ? 15_000 : 9000)
+  // Allow a slow network to finish single-use requests. Peer still bounds
+  // total setup time and cancels the pending request on disconnect.
+  const once = op==='ice' || op==='create' || op==='answer'
+  const timer = setTimeout(stop,once ? 24_000 : 9000)
   try {
-    const res = await fetch('/api/remote', {
-      method:'POST',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store',
-      headers:{'Content-Type':'application/json'}, signal:cancel.signal, keepalive:op==='end',
-      body:JSON.stringify({op,room,...payload}),
-    })
+    let res:Response
+    try {
+      res = await fetch('/api/remote', {
+        method:'POST',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store',
+        headers:{'Content-Type':'application/json'}, signal:cancel.signal, keepalive:op==='end',
+        body:JSON.stringify({op,room,...payload}),
+      })
+    } catch {
+      abort?.throwIfAborted()
+      throw new TemporaryFailure()
+    }
+    if (res.status>=500) throw new TemporaryFailure()
     if (res.status===404 || res.status===409 || res.status===410)
       throw new SignalError('This invitation has expired or was already used. Start a new session on the camera phone.')
     if (res.status===429) throw new SignalError('Too many pairing attempts. Wait a minute and start again.')

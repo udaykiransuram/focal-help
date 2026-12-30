@@ -16,6 +16,21 @@ type Session=ReturnType<typeof useSession>
 type AlbumGuard=RefObject<((next:string)=>void)|null>
 type Ask=(question:string)=>void
 
+function Starting({session:s}:{session:Session}) {
+  const [slow,setSlow]=useState(false)
+  useEffect(()=>{
+    const timer=window.setTimeout(()=>setSlow(true),8000)
+    return ()=>window.clearTimeout(timer)
+  },[])
+  const permission=s.host && !s.byLink && !s.info
+  return <div role="status">
+    <h2>{s.byLink?'Creating your link…':s.host?'Preparing your camera…':'Connecting…'}</h2>
+    <p>{s.byLink?'Your camera stays off until you approve the controller.':permission?'Allow camera access if prompted. Nothing is shared yet.':
+      s.host?'Your preview is private until you approve.':'Ask the camera owner to return to Focal.'}</p>
+    {slow && !permission && <p className="rc-note">Still connecting. Keep this page open, or tap End session to cancel.</p>}
+  </div>
+}
+
 function CompositionGrid({video,grid,target}:{video:RefObject<HTMLVideoElement|null>,grid:boolean,target:Target}) {
   const [size,resize]=useState({width:0,height:0})
   useLayoutEffect(()=>{
@@ -252,10 +267,7 @@ function RemoteSession({link,join,ask,protectAlbum}:{link:Invite|null;join:(link
           <StartOptions session={s}/>
           {host && <JoinPaste join={join}/>}
         </>}
-        {phase==='starting' && <div role="status">
-          <h2>{s.byLink?'Creating your link…':host?'Preparing your camera…':'Connecting…'}</h2>
-          <p>{s.byLink?'Your camera stays off until you approve the controller.':host?'Allow camera access if prompted. Nothing is shared yet.':'Ask the camera owner to return to Focal.'}</p>
-        </div>}
+        {phase==='starting' && <Starting session={s}/>}
         {phase==='scan' && s.qr && <>
           <h2>{s.byLink?'Invite a controller':'Pair your controller'}</h2>
           <PairCode {...s.qr} byLink={s.byLink} onExpire={()=>s.end('Pairing link expired. Start again for a new code.')}/>

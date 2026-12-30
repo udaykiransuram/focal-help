@@ -149,7 +149,7 @@ function checkedInvite(text: string) {
 }
 
 async function copy(page: Page, name: 'Copy link' | 'Copy code') {
-  await button(page, name).click({timeout: relay ? 35_000 : 15_000})
+  await button(page, name).click({timeout: relay ? 45_000 : 15_000})
   return page.evaluate(() => {
     const {fixtureDevice} = window as Window & {fixtureDevice?:Device}
     const text = fixtureDevice!.copied
@@ -175,7 +175,7 @@ async function brieflyBackground(page: Page) {
 
 // Read the rendered pixels rather than trusting a link in React state.
 async function scan(page: Page) {
-  await expect(qr(page)).toBeVisible({timeout: relay ? 35_000 : 15_000})
+  await expect(qr(page)).toBeVisible({timeout: relay ? 45_000 : 15_000})
   const {width, height, bytes} = await qr(page).evaluate((canvas: HTMLCanvasElement) => {
     const {width, height} = canvas
     const {data} = canvas.getContext('2d')!.getImageData(0, 0, width, height)
@@ -359,10 +359,17 @@ async function exerciseTools(host: Page, guest: Page, stage: (name:string) => vo
   expect(await walletRoles(guest)).toEqual([])
   expect(await state(guest)).toMatchObject({requests:0, overflow:0})
 
-  stage('asking the scripted AI director and checking the retrieved guide')
+  stage('loading the AI Connect panel')
+  const started = Date.now()
   await button(guest, 'Ask AI director').tap()
+  // The production browser fetches the lazy SDK over the network with the
+  // service worker disabled. Time this separately from the wallet response.
+  await expect(guest.getByRole('dialog', {name:'Ask AI', exact:true})).toBeVisible({timeout:relay ? 20_000 : 5_000})
+  if (relay) console.log('AI Connect panel ready in', Date.now() - started, 'ms')
+  stage('reviewing the scripted director question')
   const log = guest.getByRole('log')
   await expect(log).toContainText(/brightness/i)
+  stage('checking the retrieved remote guide')
   await expect(log.locator('a[href="#guide/remote"]')).toBeVisible()
   await expect(log.getByRole('alert')).toHaveCount(0)
   expect(await walletRoles(guest)).toEqual(['user', 'tool'])
@@ -415,10 +422,19 @@ for (const scenario of ['decline', 'qr', 'link', 'tools'] as const) {
       await guest.goto(invite.href)
       await expect(button(guest, 'Connect to camera')).toBeVisible()
       expect(guestSignals.length).toBe(0)
+      let reads = 0
+      if (byLink && !relay) {
+        await guest.route('**/api/remote', route => {
+          if (route.request().postDataJSON().op === 'join' && ++reads === 1)
+            return route.fulfill({status:503, json:{ok:false}})
+          return route.fallback()
+        })
+      }
       await button(guest, 'Connect to camera').tap()
       stage = 'waiting for the controller code'
       const shown = guest.getByTestId('pair-code')
       await expect(shown).toHaveText(/^(?:\d\s*){6}$/, {timeout:relay ? 45_000 : 15_000})
+      if (byLink && !relay) expect(reads).toBe(2)
       if (relay) {
         stage = 'relay selection'
         for (const signals of [hostSignals, guestSignals]) {
@@ -456,10 +472,13 @@ for (const scenario of ['decline', 'qr', 'link', 'tools'] as const) {
         if (byLink) expect(await state(host)).toMatchObject({requests:0, live:0, sending:false})
         stage = 'opening the approved live preview'
         await button(host, 'Allow control').click()
+        stage = 'decoding the first approved video frames'
         await expect.poll(() => previewColor(guest), {timeout:10_000}).toBe('red')
+        stage = 'checking the approved camera track'
         expect(await state(host)).toMatchObject({requests:1, audio:false, live:1, sending:true})
         if (relay) {
-          for (const page of [host, guest]) expect(await relayCount(page)).toBeGreaterThan(0)
+          stage = 'verifying TURN selection with video active'
+          for (const page of [host, guest]) await expect.poll(() => relayCount(page)).toBeGreaterThan(0)
         }
         stage = 'preview encoding limits'
         expect((await state(host)).previewLimited).toBe(true)
