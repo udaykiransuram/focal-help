@@ -1,9 +1,10 @@
-import {devices, expect, test, type Page} from '@playwright/test'
+import {devices, expect, test, type Page, type Request} from '@playwright/test'
+import type {WalletChatParams, WalletProvider} from '@tensorpass/aiconnect'
 import {readFile} from 'node:fs/promises'
 import jsQR from 'jsqr'
 
 // By default both peers stay on localhost. A deliberate production check uses
-// three short-lived rooms and TURN traffic but only synthetic camera frames.
+// four short-lived rooms and TURN traffic but only synthetic camera frames.
 // FOCAL_TURN_TEST=1 npm run test:e2e -- e2e/pairing.spec.ts --project=desktop
 const relay = process.env.FOCAL_TURN_TEST === '1'
 const origin = relay ? 'https://focal-help.vercel.app' : 'http://127.0.0.1:4181'
@@ -11,6 +12,7 @@ test.use({baseURL:origin, serviceWorkers:'block', trace:'off', screenshot:'off',
 const button = (page: Page, name: string) => page.getByRole('button', {name, exact: true})
 const qr = (page: Page) => page.getByRole('img', {name: 'Pairing QR code'})
 const ended = (page: Page) => page.getByRole('heading', {name: 'Session ended'})
+const photos = (page: Page) => page.getByRole('link', {name:'Save photo', exact:true})
 
 type Device = {
   requests: number
@@ -34,6 +36,7 @@ async function isolate(page: Page, baseURL: string, allowCamera = false) {
     const url = new URL(req.url())
     if (url.origin !== baseURL || url.pathname.startsWith('/_vercel/')) return route.abort('blockedbyclient')
     if (url.pathname === '/api/remote') signals.push(req.postData() || '')
+    else if (req.method() !== 'GET' && req.method() !== 'HEAD') return route.abort('blockedbyclient')
     return route.continue()
   })
   await page.routeWebSocket('**/*', socket => socket.close())
@@ -199,20 +202,192 @@ async function previewColor(page: Page) {
 }
 
 async function save(page: Page, name: string) {
-  const target = button(page, name).or(page.getByRole('link', {name, exact:true}))
+  // The album presents its newest capture first.
+  const target = button(page, name).or(page.getByRole('link', {name, exact:true})).first()
   await expect(target).toBeVisible()
-  const waiting = page.waitForEvent('download', {timeout: 8_000})
-  await target.click()
-  const download = await waiting
+  const [download] = await Promise.all([page.waitForEvent('download', {timeout: 8_000}), target.click()])
   const bytes = await readFile(await download.path())
   expect(bytes.length).toBeGreaterThan(100)
   return bytes
 }
 
-for (const scenario of ['decline', 'qr', 'link'] as const) {
+// Keep the bundled AI Connect client, tool loop and citations. Replace the
+// wallet provider before the controller opens, and retain only message roles.
+async function installDirectorWallet(guest: Page) {
+  await guest.addInitScript(() => {
+    const invitation = location.hash.split('/').slice(1)
+    const roles: string[] = []
+    const account = {connected:true, providerName:'Test provider', model:'fixture'}
+    const wallet: WalletProvider = {
+      isAIWallet:true,
+      host:'extension',
+      onLink: () => () => {},
+      async request(method, params, emit) {
+        if (method === 'status' || method === 'connect') return account
+        if (method !== 'chat') return {}
+        const {messages, tools} = params as WalletChatParams
+        const payload = JSON.stringify(params)
+        if (invitation.length !== 2 || invitation.some(part => payload.includes(part)) ||
+            /data:|blob:|#(?:remote\/)?join\//i.test(payload)) throw new Error('Non-private director request')
+        const last = messages.at(-1)!
+        roles.push(last.role)
+        emit?.({kind:'start', providerName:account.providerName, model:account.model})
+        if (last.role === 'user') {
+          if (typeof last.content !== 'string' || !/brightness/i.test(last.content) ||
+              /\d{6}/.test(last.content) || !tools?.some(tool => tool.name === 'search_guides')) {
+            throw new Error('Expected a text-only director prompt and guide search')
+          }
+          const call = {id:'director', name:'search_guides', arguments:{query:'remote shutter'}}
+          return {message:{role:'assistant', content:'', toolCalls:[call]}, finishReason:'toolCalls', model:account.model}
+        }
+        const line = String(last.content).split('\n').find(row => row.startsWith('['))
+        const guide = line && JSON.parse(line).find((row: {id:string}) => row.id === 'remote')
+        if (!guide?.summary) throw new Error('Missing remote shutter guide')
+        emit?.({kind:'text', delta:guide.summary})
+        return {message:{role:'assistant', content:guide.summary}, finishReason:'stop', model:account.model}
+      },
+    }
+    Object.assign(window, {aiwallet:wallet, fixtureRoles:roles})
+  })
+}
+
+const walletRoles = (guest: Page) => guest.evaluate(() =>
+  (window as Window & {fixtureRoles?:string[]}).fixtureRoles)
+
+async function startTimer(host: Page, guest: Page) {
+  const start = button(guest, 'Start 3s timer')
+  if (!await start.isVisible()) await button(guest, 'Timer').tap()
+  await start.tap()
+  for (const page of [host, guest]) {
+    await expect(page.getByTestId('countdown')).toBeVisible()
+    await expect(button(page, 'Cancel timer')).toBeVisible()
+  }
+}
+
+async function exerciseTools(host: Page, guest: Page, stage: (name:string) => void) {
+  stage('staying connected after tapping a navigation link')
+  await guest.getByRole('link', {name:'Help Center',exact:true}).tap()
+  await button(guest, 'Stay connected').tap()
+  await expect(button(guest, 'End session')).toBeVisible()
+
+  stage('cancelling the controller timer from the camera')
+  await startTimer(host, guest)
+  await button(host, 'Cancel timer').click()
+  for (const page of [host, guest]) await expect(page.getByTestId('countdown')).toBeHidden()
+  // Let the original deadline pass to catch a stale timer taking a photo.
+  await host.waitForTimeout(3_200)
+  await expect(photos(host)).toHaveCount(0)
+
+  stage('reviewing a command without executing it')
+  await button(guest, 'Command').tap()
+  await guest.getByLabel('Camera command', {exact:true}).fill('Zoom to 2x and take 3 photos in 3 seconds')
+  await button(guest, 'Review command').tap()
+  await expect(button(guest, 'Run command')).toBeEnabled()
+  for (const page of [host, guest]) await expect(page.getByTestId('countdown')).toBeHidden()
+  expect((await state(host)).zoom).toBe(1)
+  await expect(photos(host)).toHaveCount(0)
+
+  stage('running the synchronized three-photo countdown')
+  await button(guest, 'Run command').tap()
+  for (const page of [host, guest]) await expect(page.getByTestId('countdown')).toBeVisible()
+  await expect.poll(async () => (await state(host)).zoom).toBe(2)
+  await expect(photos(host)).toHaveCount(3, {timeout:10_000})
+  for (const page of [host, guest]) await expect(page.getByTestId('countdown')).toBeHidden()
+
+  stage('declining an original photo transfer')
+  const request = button(guest, 'Request original')
+  await request.tap()
+  await expect(button(host, 'Send original')).toBeVisible()
+  await expect(photos(guest)).toHaveCount(0)
+  await button(host, 'Decline transfer').click()
+  await expect(button(host, 'Send original')).toBeHidden()
+  await expect(request).toBeEnabled()
+  await expect(photos(guest)).toHaveCount(0)
+
+  stage('approving and verifying the latest original photo')
+  const original = await save(host, 'Save photo')
+  expect(original.readUInt16BE()).toBe(0xffd8)
+  await request.tap()
+  await expect(button(host, 'Send original')).toBeVisible()
+  await expect(photos(guest)).toHaveCount(0)
+  await button(host, 'Send original').click()
+  await expect(photos(guest)).toHaveCount(1, {timeout:15_000})
+  expect((await save(guest, 'Save photo')).equals(original)).toBe(true)
+  expect((await save(guest, 'Save JPEG')).equals(original)).toBe(true)
+
+  stage('reviewing a camera-initiated share on the controller')
+  const offer = button(host, 'Share this original').first()
+  await offer.click()
+  await expect(button(guest, 'Accept original')).toBeVisible()
+  await button(guest, 'Decline transfer').tap()
+  await expect(photos(guest)).toHaveCount(1)
+  await offer.click()
+  await button(guest, 'Accept original').tap()
+  await expect(photos(guest)).toHaveCount(2, {timeout:15_000})
+  expect((await save(guest, 'Save JPEG')).equals(original)).toBe(true)
+  await button(guest, 'Remove photo').first().tap()
+  await expect(photos(guest)).toHaveCount(1)
+  await expect(guest.getByRole('link', {name:'Save JPEG'})).toBeHidden()
+
+  stage('synchronized drawing and clearing')
+  await button(guest, 'Draw').tap()
+  const ink = guest.locator('canvas.rc-ink')
+  await ink.scrollIntoViewIfNeeded()
+  const box = (await ink.boundingBox())!
+  await guest.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.4)
+  await guest.mouse.down()
+  await guest.mouse.move(box.x + box.width * 0.7, box.y + box.height * 0.6, {steps:12})
+  await guest.mouse.up()
+  const marks = host.locator('.rc-ink[data-marks]')
+  await expect(marks).toHaveAttribute('data-marks', /^[1-9]\d*$/)
+  await button(guest, 'Clear drawings').tap()
+  await expect(marks).toHaveAttribute('data-marks', '0')
+  await button(guest, 'Done drawing').tap()
+
+  stage('analyzing a frame locally without contacting AI')
+  let networkRequests = 0
+  const observe = (req: Request) => {
+    if (/^https?:/.test(req.url())) networkRequests++
+  }
+  guest.on('request', observe)
+  await button(guest, 'Director').tap()
+  await button(guest, 'Analyze frame').tap()
+  await expect(guest.getByText(/brightness/i).first()).toBeVisible()
+  await expect(button(guest, 'Ask AI director')).toBeVisible()
+  guest.off('request', observe)
+  expect(networkRequests).toBe(0)
+  expect(await walletRoles(guest)).toEqual([])
+  expect(await state(guest)).toMatchObject({requests:0, overflow:0})
+
+  stage('asking the scripted AI director and checking the retrieved guide')
+  await button(guest, 'Ask AI director').tap()
+  const log = guest.getByRole('log')
+  await expect(log).toContainText(/brightness/i)
+  await expect(log.locator('a[href="#guide/remote"]')).toBeVisible()
+  await expect(log.getByRole('alert')).toHaveCount(0)
+  expect(await walletRoles(guest)).toEqual(['user', 'tool'])
+  stage('returning from AI Connect to the live camera')
+  await button(guest, 'Back to camera').tap()
+  await expect(guest.getByRole('dialog')).toHaveCount(0)
+  await expect.poll(() => previewColor(guest)).toBe('red')
+  expect(await state(host)).toMatchObject({requests:1, live:1, sending:true, zoom:2})
+
+  stage('ending the session during an active countdown')
+  await startTimer(host, guest)
+  await button(guest, 'End session').tap()
+  for (const page of [host, guest]) {
+    await expect(ended(page)).toBeVisible()
+    await expect(page.getByTestId('countdown')).toBeHidden()
+  }
+  await host.waitForTimeout(3_200)
+  await expect(photos(host)).toHaveCount(3)
+}
+
+for (const scenario of ['decline', 'qr', 'link', 'tools'] as const) {
   const byLink = scenario === 'link'
   const approve = scenario !== 'decline'
-  const title = byLink ? 'Invite by link, switch apps before approval, then open camera, use live controls and disconnect'
+  const title = scenario === 'tools' ? 'Timer, reviewed burst command, consented original transfer, shared drawing and local director'
+    : byLink ? 'Invite by link, switch apps before approval, then open camera, use live controls and disconnect'
     : approve ? 'QR handshake, live mobile preview, zoom, lens switch, photo, video and teardown'
     : 'declining a controller never sends any camera track'
   test((relay ? 'production TURN · ' : '') + title, async ({page:host, browser, baseURL}) => {
@@ -226,6 +401,7 @@ for (const scenario of ['decline', 'qr', 'link'] as const) {
       const guest = await context.newPage()
       const hostSignals = await isolate(host, baseURL!, true)
       const guestSignals = await isolate(guest, baseURL!)
+      if (scenario === 'tools') await installDirectorWallet(guest)
       stage = byLink ? 'private link generation and copy' : 'camera startup and QR generation'
       await host.goto('/remote')
       await button(host, byLink ? 'Invite by link' : 'Start camera').click()
@@ -270,6 +446,7 @@ for (const scenario of ['decline', 'qr', 'link'] as const) {
         expect(signal.includes(key)).toBe(false)
         expect(/a=candidate:|a=fingerprint:|a=ice-pwd:|m=video /.test(signal)).toBe(false)
       }
+      const summary = guest.locator('.rc-connection summary')
       if (!approve) {
         stage = 'declining control'
         await button(host, 'Decline').click()
@@ -290,12 +467,15 @@ for (const scenario of ['decline', 'qr', 'link'] as const) {
         for (const page of [host,guest]) {
           await expect(page.getByTestId('connection-path')).toHaveText(relay?'Relay':'Direct')
         }
-        const summary = guest.locator('.rc-connection summary')
         await summary.tap()
         await expect(guest.getByText(/round-trip time/i)).toBeVisible()
         expect((await state(guest)).overflow).toBe(0)
         await summary.tap()
         expect(await state(guest)).toMatchObject({requests:0, overflow:0})
+      }
+      if (scenario === 'tools') {
+        await exerciseTools(host, guest, name => {stage = name})
+      } else if (approve) {
         await button(guest, 'Composition grid').tap()
         const grid = await guest.locator('.rc-grid').boundingBox()
         expect(grid!.width / grid!.height).toBeCloseTo(4/3, 1)
@@ -338,7 +518,7 @@ for (const scenario of ['decline', 'qr', 'link'] as const) {
         await expect(ended(host)).toBeVisible()
         await host.getByRole('link',{name:'Help Center',exact:true}).last().click()
         await button(host,'Stay and save').click()
-        await expect(host.getByRole('link',{name:'Save photo'})).toBeVisible()
+        await expect(photos(host)).toHaveCount(scenario === 'tools' ? 3 : 1)
         await expect(host).toHaveURL(/#remote$/)
       }
       for (const page of [host, guest]) {

@@ -10,6 +10,11 @@ Follow the [pairing instructions](../README.md#take-a-group-photo-with-two-phone
 | --- | --- |
 | Permission and approval | Denying camera access leaves the camera off. On retry, only the camera phone needs to grant the site access. The controller sees no video before approval. A wrong code blocks **Allow control**. Declining ends the request. |
 | Pairing and capture | Start a fresh session, verify the six digits and approve. Check that the controller shows motion and triggers a photo. Save and reopen it on the camera phone. Try zoom, flip and a short silent video where supported. Record unavailable controls separately. |
+| Timer | Set a five-second delay and three photos. Cancel from the other phone before capture and check both albums. Repeat without cancelling and expect three photos on the camera phone. |
+| Draw | Mark the same object from each phone. Compare alignment, undo, clear and expiry after about 30 seconds. Save a photo with marks visible and verify the JPEG has no marks. |
+| Director | Select **Product** and compare two lighting conditions with **Analyze frame**. Check that the measurements change locally. If requesting AI advice, inspect the scene and numeric text for accuracy and confirm that no frame accompanies it. |
+| Command | Review “Take 3 photos in 5 seconds”. Confirm that review alone leaves the camera idle. Run it and check the delay and count. Try an unsupported adjustment and check that the camera stays idle. |
+| Original JPEG | Decline a request and check that no file arrives. Repeat, approve and compare both saved files byte for byte. Offer a photo from the camera and check that the controller must accept it. Use a non-personal test image because metadata may survive. |
 | Network path | Expand the connection row on each phone. Record Direct, Relay or Unknown and whether preview motion continues. Different networks can still connect directly. Only a Relay result verifies TURN on that call. |
 | Expiry and disconnect | Try an invitation after two minutes. Expect a new pairing to be required. In a live session, hide either page or tap **End session**. Confirm that video stops and the controller loses access. |
 

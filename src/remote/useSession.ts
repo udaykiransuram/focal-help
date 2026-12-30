@@ -1,9 +1,13 @@
-import {useEffect, useRef, useState} from 'react'
+import {useCallback, useEffect, useRef, useState} from 'react'
 import {Camera, type CameraInfo, type Shot} from './media.ts'
 import {Peer} from './peer.ts'
 import type {Connection} from './quality.ts'
 import type {Invite} from './signal.ts'
 import type {Command, Packet} from './protocol.ts'
+import type {CapturePlan} from './commands.ts'
+import type {InkMessage} from './ink.ts'
+import {sequence,supported,type Progress} from './sequence.ts'
+import {PhotoTransfer,type TransferState} from './transfer.ts'
 
 type Phase = 'idle'|'starting'|'scan'|'confirm'|'live'|'ended'
 const startNotice = 'Couldn’t start pairing. Use a current browser with camera and WebRTC support.'
@@ -36,9 +40,65 @@ export function useSession(invite:Invite|null) {
   const busy=useRef(false)
   const pendingZoom=useRef<number|null>(null)
   const lastPhoto=useRef(-Infinity)
+  const [studio,setStudio]=useState(false)
+  const [countdown,tick]=useState<Progress>()
+  const [running,setRunning]=useState(false)
+  const run=useRef<AbortController|null>(null)
+  const drawing=useRef<((mark:InkMessage)=>void)|null>(null)
+  const subscribe=useCallback((notify:(mark:InkMessage)=>void)=>{
+    drawing.current=notify
+    return ()=>{if(drawing.current===notify) drawing.current=null}
+  },[])
+  const sendInk=useCallback((mark:InkMessage)=>
+    live.current && !!peer.current?.send({kind:'ink',mark}),[])
+  const transfer=useRef<PhotoTransfer|null>(null)
+  const [delivery,setDelivery]=useState<TransferState>()
+  const [available,setAvailable]=useState(false)
+  const [requested,setRequested]=useState<Shot>()
+  const [received,setReceived]=useState<Shot>()
+  const shareable=useRef(new Set<Shot>())
+  const sending=useRef<Shot|undefined>(undefined)
+
+  function latest() {
+    return photos.current.find(shot=>shareable.current.has(shot))
+  }
+  function offer(shot:Shot) {
+    if(live.current && host && shareable.current.has(shot)) {
+      sending.current=shot
+      transfer.current?.offer(shot)
+    }
+  }
+  function attachTransfer(channel:RTCDataChannel) {
+    if(!live.current || transfer.current) {channel.close();return}
+    const session=generation.current
+    transfer.current=new PhotoTransfer(channel,host,{
+      update:value=>{
+        if(session!==generation.current) return
+        setDelivery(value)
+        if(value.phase!=='offering' && value.phase!=='sending') sending.current=undefined
+        setRequested(value.phase==='requested'?latest():undefined)
+      },
+      canReceive:()=>!host && session===generation.current && live.current &&
+        photos.current.length<12 && photos.current.reduce((n,s)=>n+s.size,0)<=52*1024*1024,
+      received:shot=>{
+        if(host || !live.current || generation.current!==session) {URL.revokeObjectURL(shot.url);return}
+        photos.current=[shot,...photos.current]
+        show(photos.current)
+        setReceived(shot)
+        setMessage('')
+      },
+    })
+  }
 
   function dispose() {
     generation.current++
+    run.current?.abort()
+    run.current=null
+    transfer.current?.close()
+    transfer.current=null
+    shareable.current.clear()
+    sending.current=undefined
+    drawing.current=null
     granting.current=false
     active.current=false
     live.current=false
@@ -59,6 +119,13 @@ export function useSession(invite:Invite|null) {
     dispose()
     setMessage([reason,pending?'The unfinished recording was discarded.':''].filter(Boolean).join(' '))
     change('ended')
+    tick(undefined)
+    setRunning(false)
+    setStudio(false)
+    setDelivery(undefined)
+    setReceived(undefined)
+    setRequested(undefined)
+    setAvailable(false)
     setQR(null)
     setCode('')
     setInfo(undefined)
@@ -92,14 +159,20 @@ export function useSession(invite:Invite|null) {
   function limits() {
     const capped=photos.current.length>=12 || photos.current.reduce((n,s)=>n+s.size,0)>=64*1024*1024
     setFull(capped)
-    if(live.current) peer.current?.send({kind:capped?'full':'space'})
+    if(live.current && host) peer.current?.send({kind:capped?'full':'space'})
     return capped
   }
   function remove(shot:Shot) {
     URL.revokeObjectURL(shot.url)
+    if(shot===received) setReceived(undefined)
     photos.current=photos.current.filter(item=>item!==shot)
     show(photos.current)
-    limits()
+    if(shareable.current.delete(shot)) {
+      if(requested===shot) transfer.current?.decline()
+      if(sending.current===shot) transfer.current?.cancel()
+      peer.current?.send({kind:'available',photo:!!latest()})
+    }
+    if(host) limits()
   }
   function saved(shot:Shot) {
     photos.current=[shot,...photos.current]
@@ -107,10 +180,78 @@ export function useSession(invite:Invite|null) {
     limits()
     setMessage(shot.type==='photo'?'Photo ready to save.':'Video ready to save.')
     peer.current?.send({kind:'saved',media:shot.type})
+    if(live.current && shot.type==='photo' && shot.size<=12*1024*1024) {
+      shareable.current.add(shot)
+      peer.current?.send({kind:'available',photo:true})
+    }
+  }
+
+  function cancel() {
+    if(!live.current) return
+    if(host) run.current?.abort()
+    else if(!peer.current?.send({kind:'cancel'})) end('The connection was lost.')
+  }
+
+  async function execute(plan:CapturePlan) {
+    if(!live.current || document.hidden) return
+    if(!peer.current?.connected()) {
+      warn('Wait for the connection to recover, then try again.')
+      if(host) peer.current?.send({kind:'failed'})
+      return
+    }
+    warn('')
+    setMessage('')
+    if(!host) {
+      if(peer.current?.send({kind:'plan',plan})) setRunning(true)
+      else end('The camera is no longer connected.')
+      return
+    }
+    const cam=camera.current
+    const info=state.current
+    if(!cam || !info || busy.current || (plan.count && performance.now()-lastPhoto.current<500)) {
+      peer.current?.send({kind:'busy'})
+      warn('The camera is busy. Try again in a moment.')
+      return
+    }
+    if(!supported(plan,info) || (plan.count && (limits() || photos.current.length+plan.count>12))) {
+      peer.current?.send({kind:'failed'})
+      warn('Check the camera controls and available space for this shot.')
+      return
+    }
+    const job=new AbortController()
+    run.current=job
+    busy.current=true
+    setRunning(true)
+    let ok=false
+    try {
+      ok=await sequence(plan,job.signal,{
+        flip:()=>cam.flip(),
+        zoom:n=>cam.zoom(n),
+        capture:async()=>{
+          if(!peer.current?.connected() || limits()) return false
+          lastPhoto.current=performance.now()
+          return cam.capture(job.signal)
+        },
+        progress:progress=>{
+          tick(progress)
+          return !!peer.current?.connected() && peer.current.send({kind:'tick',progress})
+        },
+      })
+    } catch { /* Only a bounded outcome is shared. */ }
+    if(run.current!==job) return
+    const result=job.signal.aborted?'cancelled':ok?'complete':'failed'
+    run.current=null
+    tick(undefined)
+    setRunning(false)
+    busy.current=false
+    if(result==='cancelled') setMessage('Timer cancelled.')
+    else if(result==='failed') warn('Couldn’t complete that action. Check the camera and available space.')
+    else setMessage(plan.count>1 ? plan.count+' photos ready to save.' : plan.count?'Photo ready to save.':'Camera adjusted.')
+    if(!peer.current?.send({kind:result})) end('The connection was lost.')
   }
 
   async function command(action:Command) {
-    if(!live.current) return
+    if(!live.current || run.current) return
     warn('')
     setMessage('')
     if(!host) {
@@ -159,6 +300,18 @@ export function useSession(invite:Invite|null) {
   }
   function receive(p:Packet) {
     if(!live.current) return
+    if(p.kind==='studio') setStudio(true)
+    if(p.kind==='ink') {drawing.current?.(p.mark);return}
+    if(p.kind==='available') setAvailable(p.photo)
+    if(p.kind==='plan') { void execute(p.plan);return }
+    if(p.kind==='cancel') {cancel();return}
+    if(p.kind==='tick') {tick(p.progress);setRunning(true);return}
+    if(p.kind==='complete' || p.kind==='cancelled' || p.kind==='busy' || p.kind==='failed') {
+      tick(undefined)
+      setRunning(false)
+      if(p.kind==='cancelled') setMessage('Timer cancelled.')
+      if(p.kind==='complete') setMessage(m=>m || 'Camera adjusted.')
+    }
     if(p.kind==='command') {void command(p.action);return}
     if(p.kind==='state') sync(p.info)
     if(p.kind==='busy') warn('The camera is busy. Try again in a moment.')
@@ -235,7 +388,8 @@ export function useSession(invite:Invite|null) {
           video.current.srcObject=new MediaStream([t])
           void play()
         },
-        receive, ended:end,
+        receive, ended:end, transfer:attachTransfer,
+        interrupted:()=>{if(session===generation.current) run.current?.abort()},
       })
       peer.current=link
       await link.start()
@@ -268,5 +422,8 @@ export function useSession(invite:Invite|null) {
       }
     }
   }
-  return {phase,byLink,approving,relay,connection,qr,code,info,failure,message,album,full,video,host,playBlocked,play,start,command,approve,end,remove}
+  return {phase,byLink,approving,relay,connection,qr,code,info,failure,message,album,full,video,host,playBlocked,play,start,command,approve,end,remove,
+    studio,countdown,running,execute,cancel,subscribe,sendInk,delivery,available,requested,received,offer,
+    canOffer:(shot:Shot)=>shareable.current.has(shot),request:()=>transfer.current?.request(),
+    accept:()=>transfer.current?.accept(),decline:()=>transfer.current?.decline(),cancelTransfer:()=>transfer.current?.cancel()}
 }

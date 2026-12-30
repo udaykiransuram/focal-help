@@ -2,7 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {Camera} from '../src/remote/media.ts'
 
-function fixture(t) {
+function fixture(t, ImageCapture) {
   const calls = [], tracks = [], sent = [], errors = [], states = [], shots = [], recordings = []
   const video = {play: async () => {}, srcObject: null, readyState: 4, videoWidth: 640, videoHeight: 360}
   const canvas = {
@@ -45,6 +45,7 @@ function fixture(t) {
     }
   }
   const globals = {
+    ImageCapture,
     navigator: {mediaDevices: devices},
     document: {createElement: name => { assert.equal(name, 'canvas'); return canvas }},
     MediaRecorder: Recorder,
@@ -67,7 +68,7 @@ function fixture(t) {
     camera.close()
     for (const shot of shots) URL.revokeObjectURL(shot.url)
   })
-  return {camera, devices, getStream, calls, tracks, sent, states, errors, shots, recordings, video, canvas, ended}
+  return {camera, devices, getStream, calls, tracks, sent, states, errors, shots, recordings, video, canvas, ended, callbacks}
 }
 
 test('camera starts only on request and releases video on hardware loss', async t => {
@@ -189,6 +190,7 @@ test('zoom honors native limits and cannot invent unsupported controls', async t
   assert.equal(await camera.zoom(1.18), true)
   assert.equal(states.at(-1).zoom, 1.25)
   tracks[0].applyConstraints = async () => {}
+  assert.equal(await camera.zoom(1.5), false)
   assert.equal(await camera.zoom(3), false)
   assert.equal(states.at(-1).zoom, 1.25)
 })
@@ -217,6 +219,8 @@ test('photos require a decoded frame, stay local and ignore encodes that finish 
   assert.equal(await camera.capture(), true)
   assert.match(shots[0].name, /\.jpg$/)
   assert.match(shots[0].url, /^blob:/)
+  assert.equal(shots[0].source, 'preview')
+  assert.equal(shots[0].blob.type, 'image/jpeg')
   let finish
   canvas.toBlob = done => { finish = done }
   const capture = camera.capture()
@@ -225,6 +229,202 @@ test('photos require a decoded frame, stay local and ignore encodes that finish 
   finish(new Blob(['too late']))
   assert.equal(await capture, false)
   assert.equal(shots.length, 1)
+})
+
+function nativeFixture(t, options={}) {
+  const jpeg = new Blob([Uint8Array.of(255,216,255,225,0,2,255,217)], {type:'image/jpeg'})
+  const caps = {
+    fillLightMode:['auto','off','flash'], redEyeReduction:'controllable',
+    imageWidth:{max:4032}, imageHeight:{max:3024},
+  }
+  const takePhoto = t.mock.fn(options.take ?? (async () => jpeg))
+  const selected = []
+  const setup = fixture(t, class {
+    constructor(track) { selected.push(track) }
+    async getPhotoCapabilities() { return options.caps ? options.caps() : caps }
+    takePhoto = takePhoto
+  })
+  const encode = t.mock.method(setup.canvas, 'toBlob')
+  return {...setup, jpeg, takePhoto, encode, selected}
+}
+
+test('native JPEG capture requests maximum dimensions with flash off, preserving the original bytes through lens changes', async t => {
+  const {camera, takePhoto, shots, jpeg, tracks, encode, selected} = nativeFixture(t)
+  await camera.start()
+  assert.equal(await camera.capture(), true)
+  assert.equal(await camera.flip(), true)
+  assert.equal(await camera.capture(), true)
+  assert.deepEqual(selected, tracks)
+  assert.equal(takePhoto.mock.callCount(), 2)
+  for (const call of takePhoto.mock.calls) {
+    assert.deepEqual(call.arguments, [{fillLightMode:'off',redEyeReduction:false,imageWidth:4032,imageHeight:3024}])
+  }
+  assert.equal(encode.mock.callCount(), 0)
+  assert.equal(shots.length, 2)
+  for (const shot of shots) {
+    assert.equal(shot.source, 'native')
+    assert.equal(shot.blob, jpeg)
+    assert.equal(shot.size, jpeg.size)
+  }
+})
+
+test('unknown flash modes and forced preflash use only the existing video frame', async t => {
+  let caps
+  const {camera, takePhoto, shots} = nativeFixture(t, {caps:()=>caps})
+  await camera.start()
+  for (caps of [{}, {fillLightMode:['auto','flash']}, {fillLightMode:['off'],redEyeReduction:'always'}]) {
+    assert.equal(await camera.capture(), true)
+    assert.equal(shots.at(-1).source, 'preview')
+    await camera.flip()
+  }
+  assert.equal(takePhoto.mock.callCount(), 0)
+})
+
+test('unsupported, mislabeled and failed native captures fall back once without repeating hardware shutter attempts', async t => {
+  const results = [
+    new Blob(['png'], {type:'image/png'}), new Blob(['invalid'], {type:'image/jpeg'}), new Blob([]),
+  ]
+  const {camera, shots, errors, takePhoto, encode} = nativeFixture(t, {take:async()=>{
+    if (results.length) return results.shift()
+    throw new Error('private hardware details')
+  }})
+  await camera.start()
+  for (let i=0; i<4; i++) {
+    assert.equal(await camera.capture(), true)
+    assert.equal(await camera.capture(), true)
+    assert.equal(takePhoto.mock.callCount(), i+1)
+    await camera.flip()
+  }
+  assert.equal(encode.mock.callCount(), 8)
+  assert.equal(shots.length, 8)
+  assert.ok(shots.every(s=>s.source==='preview'))
+  assert.deepEqual(errors, [])
+})
+
+test('a late capability result cannot fire the shutter after timeout', async t => {
+  t.mock.timers.enable({apis:['setTimeout']})
+  const pending = Promise.withResolvers()
+  const {camera, shots, takePhoto} = nativeFixture(t, {caps:()=>pending.promise})
+  await camera.start()
+  const capture = camera.capture()
+  t.mock.timers.tick(4500)
+  assert.equal(await capture, true)
+  pending.resolve({fillLightMode:['off']})
+  await Promise.resolve()
+  await Promise.resolve()
+  assert.equal(takePhoto.mock.callCount(), 0)
+  assert.equal(shots.length, 1)
+  assert.equal(shots[0].source, 'preview')
+})
+
+test('a stalled shutter falls back once and a delayed native result cannot create a duplicate', async t => {
+  t.mock.timers.enable({apis:['setTimeout']})
+  const pending = Promise.withResolvers()
+  const {camera, shots, takePhoto, jpeg} = nativeFixture(t, {take:()=>pending.promise})
+  await camera.start()
+  const capture = camera.capture()
+  await Promise.resolve()
+  assert.equal(takePhoto.mock.callCount(), 1)
+  t.mock.timers.tick(4500)
+  assert.equal(await capture, true)
+  pending.resolve(jpeg)
+  assert.equal(await camera.capture(), true)
+  assert.equal(takePhoto.mock.callCount(), 1)
+  assert.deepEqual(shots.map(s=>s.source), ['preview', 'preview'])
+})
+
+test('closing during a native exposure suppresses late saves and additional shutter requests', async t => {
+  const pending = Promise.withResolvers()
+  const {camera, shots, takePhoto, encode, jpeg} = nativeFixture(t, {take:()=>pending.promise})
+  await camera.start()
+  const one = camera.capture()
+  assert.equal(await camera.capture(), false)
+  assert.equal(await camera.flip(), false)
+  assert.equal(takePhoto.mock.callCount(), 1)
+  camera.close()
+  assert.equal(await one, false)
+  pending.resolve(jpeg)
+  await Promise.resolve()
+  assert.equal(shots.length, 0)
+  assert.equal(encode.mock.callCount(), 0)
+})
+
+test('cancelling before capability checks complete prevents any shutter or fallback and preserves future captures', async t => {
+  const pending = Promise.withResolvers()
+  const {camera, shots, takePhoto, encode, selected, errors} = nativeFixture(t,{caps:()=>pending.promise})
+  await camera.start()
+  assert.equal(await camera.capture(AbortSignal.abort()), false)
+  assert.equal(selected.length, 0)
+  const timer = new AbortController()
+  const capture = camera.capture(timer.signal)
+  timer.abort()
+  assert.equal(await capture, false)
+  pending.resolve({fillLightMode:['off']})
+  assert.equal(await camera.capture(), true)
+  assert.equal(takePhoto.mock.callCount(), 1)
+  assert.deepEqual(shots.map(s=>s.source), ['native'])
+  assert.equal(encode.mock.callCount(), 0)
+  assert.deepEqual(errors, [])
+})
+
+test('cancelling during an exposure ignores its result and never takes a replacement frame', async t => {
+  const pending = Promise.withResolvers()
+  const {camera, shots, jpeg, takePhoto, encode, errors} = nativeFixture(t,{take:()=>pending.promise})
+  await camera.start()
+  const timer = new AbortController()
+  const capture = camera.capture(timer.signal)
+  await Promise.resolve()
+  assert.equal(takePhoto.mock.callCount(), 1)
+  timer.abort()
+  assert.equal(await capture, false)
+  assert.equal(encode.mock.callCount(), 0)
+  assert.equal(shots.length, 0)
+  // A subsequent intentional shot can use the preview while the driver is busy.
+  assert.equal(await camera.capture(), true)
+  assert.equal(takePhoto.mock.callCount(), 1)
+  pending.resolve(jpeg)
+  await Promise.resolve()
+  assert.equal(await camera.capture(), true)
+  assert.deepEqual(shots.map(s=>s.source), ['preview','native'])
+  assert.deepEqual(errors, [])
+})
+
+test('aborted preview encodes release the shutter and ignore late callbacks', async t => {
+  const {camera, shots, canvas, errors} = fixture(t)
+  await camera.start()
+  const timer = new AbortController()
+  const original = canvas.toBlob
+  let finish
+  canvas.toBlob = done => { finish=done }
+  const capture = camera.capture(timer.signal)
+  await Promise.resolve()
+  assert.equal(typeof finish, 'function')
+  timer.abort()
+  assert.equal(await capture, false)
+  assert.equal(canvas.width, 0)
+  canvas.toBlob = original
+  assert.equal(await camera.capture(), true)
+  finish(new Blob(['late'],{type:'image/jpeg'}))
+  await Promise.resolve()
+  assert.equal(shots.length, 1)
+  assert.deepEqual(errors, [])
+})
+
+test('burst names stay distinct in one millisecond and failed native saves revoke only their own URL', async t => {
+  t.mock.timers.enable({apis:['Date'],now:100})
+  const {camera, shots, callbacks, errors, encode} = nativeFixture(t)
+  const revoke = t.mock.method(URL,'revokeObjectURL')
+  await camera.start()
+  for (let i=0; i<5; i++) assert.equal(await camera.capture(), true)
+  assert.equal(new Set(shots.map(s=>s.name)).size, 5)
+  assert.equal(revoke.mock.callCount(), 0)
+  let failedUrl
+  callbacks.shot = shot => { failedUrl=shot.url; throw new Error('private details') }
+  assert.equal(await camera.capture(), false)
+  assert.equal(revoke.mock.callCount(), 1)
+  assert.deepEqual(revoke.mock.calls[0].arguments,[failedUrl])
+  assert.equal(encode.mock.callCount(), 0)
+  assert.doesNotMatch(errors[0],/private/)
 })
 
 test('recording uses the local stream, disallows flipping and stops after 60 seconds', async t => {

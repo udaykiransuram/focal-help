@@ -1,6 +1,6 @@
 import {invite, seal, signal, SignalError, unseal, type Invite, token} from './signal.ts'
 import {makePairLink} from './pairlink.ts'
-import {readPacket, type Packet} from './protocol.ts'
+import {allowedPacket,readPacket, type Packet} from './protocol.ts'
 import {watchConnection, type Connection} from './quality.ts'
 import {replacePreview} from './preview.ts'
 
@@ -12,6 +12,8 @@ type Events = {
   live: ()=>void
   track: (track:MediaStreamTrack)=>void
   receive: (packet:Packet)=>void
+  transfer: (channel:RTCDataChannel)=>void
+  interrupted: ()=>void
   ended: (reason:string)=>void
 }
 const expired = 'Pairing timed out. Start a new session on the camera phone.'
@@ -33,6 +35,7 @@ function wait(ms:number, abort:AbortSignal) {
 export class Peer {
   private conn:RTCPeerConnection
   private channel?:RTCDataChannel
+  private originals?:RTCDataChannel
   private sender?:RTCRtpSender
   private abort = new AbortController()
   private owner = ''
@@ -56,9 +59,11 @@ export class Peer {
     const local = ['localhost','127.0.0.1','[::1]'].includes(location.hostname)
     this.conn=new RTCPeerConnection({iceServers:local?[]:[discovery]})
     this.conn.onconnectionstatechange=()=>{
+      if(this.conn.connectionState==='disconnected' && this.allowed) events.interrupted()
       if (['failed','closed'].includes(this.conn.connectionState)) this.finish(this.connectionError())
     }
     this.conn.oniceconnectionstatechange=()=>{
+      if(this.conn.iceConnectionState==='disconnected' && this.allowed) events.interrupted()
       if (this.conn.iceConnectionState==='failed') this.finish(this.connectionError())
     }
     if(this.host) {
@@ -66,7 +71,13 @@ export class Peer {
       this.sender=this.conn.addTransceiver('video',{direction:'sendonly'}).sender
       this.attach(this.conn.createDataChannel('focal-remote-v1',{ordered:true}))
     } else {
-      this.conn.ondatachannel=({channel})=>this.attach(channel)
+      this.conn.ondatachannel=({channel})=>{
+        if(channel.label!=='focal-original-v1') return this.attach(channel)
+        if(this.finished || this.originals || !this.channel) { channel.close();return }
+        // Different channels may open before the live control packet arrives.
+        this.originals=channel
+        if(this.allowed) this.events.transfer(channel)
+      }
       this.conn.ontrack=({track})=>{
         if(track.kind!=='video'||this.incoming||this.finished) {track.stop();return}
         this.incoming=track
@@ -103,7 +114,7 @@ export class Peer {
         }
         return
       }
-      if(!this.allowed || (this.host !== (p.kind==='command'))) return
+      if(!this.allowed || !allowedPacket(p,this.host)) return
       this.events.receive(p)
     }
     channel.onopen=()=>{
@@ -209,6 +220,13 @@ export class Peer {
     this.lastSeen=Date.now()
     this.deadline(30*60_000,'The 30-minute session has ended.')
     this.events.live()
+    if(this.finished) return
+    this.send({kind:'studio'})
+    if(this.host) {
+      try { this.originals=this.conn.createDataChannel('focal-original-v1',{ordered:true}) }
+      catch { /* Keep the live session usable even without the optional file channel. */ }
+    }
+    if(this.originals) this.events.transfer(this.originals)
     watchConnection(this.conn,this.abort.signal,this.events.connection,
       ()=>this.finish('Session ended at the 400 MB relay limit.'))
   }
@@ -227,6 +245,12 @@ export class Peer {
 
   async replace(track:MediaStreamTrack|null) {
     if(this.host && this.allowed && !this.finished && this.sender) await replacePreview(this.sender,track,this.abort.signal)
+  }
+
+  connected() {
+    return !this.finished && this.allowed && this.channel?.readyState==='open' &&
+      this.conn.connectionState!=='disconnected' &&
+      ['connected','completed'].includes(this.conn.iceConnectionState)
   }
 
   send(packet:Packet) {
@@ -257,6 +281,7 @@ export class Peer {
     clearTimeout(this.expiry)
     this.forget()
     this.incoming?.stop()
+    this.originals?.close()
     this.channel?.close()
     this.conn.close()
   }

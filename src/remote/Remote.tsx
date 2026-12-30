@@ -1,7 +1,7 @@
 import {useEffect, useLayoutEffect, useRef, useState, type RefObject} from 'react'
 import {
   Activity, ArrowLeft, ArrowRight, Camera as CameraIcon, Check, ChevronDown, CircleStop, Download,
-  Copy, FlipHorizontal2, Globe2, Grid3X3, Link2, LockKeyhole, MicOff, QrCode, Send, Smartphone, Sparkles, Trash2, Video, X,
+  Copy, FlipHorizontal2, Globe2, Grid3X3, Link2, LockKeyhole, MicOff, QrCode, Send, Smartphone, Trash2, Video, X,
   Signal, SignalLow, SignalMedium, SignalZero,
 } from 'lucide-react'
 import {readPairLink} from './pairlink.ts'
@@ -9,12 +9,14 @@ import type {Invite} from './signal.ts'
 import {useSession} from './useSession.ts'
 import PairCode from './PairCode.tsx'
 import './remote.css'
+import {OfferOriginal,Studio,TransferPanel,type Tool,type Target} from './Studio.tsx'
+import Ink from './Ink.tsx'
 
 type Session=ReturnType<typeof useSession>
 type AlbumGuard=RefObject<((next:string)=>void)|null>
 type Ask=(question:string)=>void
 
-function CompositionGrid({video}:{video:RefObject<HTMLVideoElement|null>}) {
+function CompositionGrid({video,grid,target}:{video:RefObject<HTMLVideoElement|null>,grid:boolean,target:Target}) {
   const [size,resize]=useState({width:0,height:0})
   useLayoutEffect(()=>{
     const el=video.current
@@ -30,7 +32,9 @@ function CompositionGrid({video}:{video:RefObject<HTMLVideoElement|null>}) {
     el.addEventListener('resize',fit)
     return ()=>{observer.disconnect();el.removeEventListener('resize',fit)}
   },[video])
-  return <div aria-hidden="true" className="rc-grid" style={size}/>
+  return <div aria-hidden="true" className={grid?'rc-grid':'rc-frame'} style={size}>
+    {target && <span className="rc-marker" style={{left:target.x*100+'%',top:target.y*100+'%'}}/>}
+  </div>
 }
 
 function ConnectionDetails({connection}:{connection:Session['connection']}) {
@@ -57,27 +61,25 @@ function ConnectionDetails({connection}:{connection:Session['connection']}) {
 function Controls({session:s}:{session:Session}) {
   const i=s.info!
   const [zoom,setZoom]=useState(i.zoom)
-  useEffect(()=>setZoom(i.zoom),[i.zoom,i.lens])
+  useEffect(()=>setZoom(i.zoom),[i])
   return <div className="rc-controls">
-    {i.maxZoom>i.minZoom && <label className="rc-zoom">Zoom
-      <input type="range" value={zoom} min={i.minZoom} max={i.maxZoom} step={i.zoomStep}
+    {i.maxZoom>i.minZoom && <label className="rc-zoom"><span>{+zoom.toFixed(2)}×</span>
+      <input type="range" aria-label="Zoom" disabled={s.running} value={zoom} min={i.minZoom} max={i.maxZoom} step={i.zoomStep}
         onChange={e=>{setZoom(e.target.valueAsNumber);void s.command({zoom:e.target.valueAsNumber})}}/>
-      <span>{+zoom.toFixed(2)}×</span>
     </label>}
     <div className="rc-buttons">
-      <button disabled={!i.canFlip||i.recording} onClick={()=>s.command('flip')} aria-label="Flip camera">
+      <button disabled={!i.canFlip||i.recording||s.running} onClick={()=>s.command('flip')} aria-label="Flip camera">
         <FlipHorizontal2/>{i.canFlip?'Flip':'One lens'}
       </button>
-      <button className="rc-take" aria-label="Take photo" disabled={s.full||i.recording} onClick={()=>s.command('photo')}>
+      <button className="rc-take" aria-label="Take photo" disabled={s.full||i.recording||s.running} onClick={()=>s.command('photo')}>
         <span><CameraIcon/></span>Photo
       </button>
       <button aria-label={i.recording?'Stop recording':'Start recording'}
-        disabled={!i.canRecord||(!i.recording&&s.full)} onClick={()=>s.command(i.recording?'stop':'record')}>
+        disabled={!i.canRecord||s.running||(!i.recording&&s.full)} onClick={()=>s.command(i.recording?'stop':'record')}>
         {i.recording?<CircleStop color="var(--accent)"/>:<Video/>}{i.recording?'Stop':i.canRecord?'Video':'No video'}
       </button>
     </div>
-    <p className="rc-note">{i.recording?'Stop recording before ending the session to keep the clip.':
-      i.canRecord?'Silent video · up to 60 seconds or 32 MB.':'Video capture is unavailable in this browser.'}</p>
+    {i.recording && <p className="rc-note">Silent video · 60 seconds or 32 MB. Tap Stop to keep the clip.</p>}
     {s.full && <p role="alert">Save and remove a capture on the camera phone to make room.</p>}
   </div>
 }
@@ -85,8 +87,9 @@ function Controls({session:s}:{session:Session}) {
 function Album({session:s}:{session:Session}) {
   if(!s.album.length) return null
   return <section className="rc-album" aria-label="Captures">
-    <h2>On this camera <span>({s.album.length})</span></h2>
+    <h2>{s.host?'On this camera':'Received photos'} <span>({s.album.length})</span></h2>
     <p>Save the files you want before leaving or reloading this page.</p>
+    {s.host && s.phase==='live' && <p className="rc-note">Only share photos you trust this person to keep. Original JPEGs may contain camera or location metadata.</p>}
     <div className="rc-files">{s.album.map(shot=><div key={shot.url}>
       {shot.type==='photo'?<img src={shot.url} alt="Captured photo"/>:
         <video controls playsInline muted src={shot.url} aria-label="Recorded clip"/>}
@@ -94,6 +97,9 @@ function Album({session:s}:{session:Session}) {
         <a href={shot.url} download={shot.name}><Download size={17}/>Save {shot.type}</a>
         <button aria-label={'Remove '+shot.type} onClick={()=>s.remove(shot)}><Trash2 size={17}/></button>
       </div>
+      {shot.source && <p className="rc-note">{shot.source==='native'?'Camera JPEG':'Preview JPEG'} · {Math.ceil(shot.size/1024)} KB
+        {shot.size>12*1024*1024?' · Too large to share':''}</p>}
+      <OfferOriginal session={s} shot={shot}/>
     </div>)}</div>
   </section>
 }
@@ -109,7 +115,7 @@ function Approve({session:s}:{session:Session}) {
       disabled={s.approving} value={value} onChange={e=>setValue(e.target.value.replace(/\D/g,'').slice(0,6))}/>
     {value.length===6 && !valid && <p role="alert">That code doesn’t match.</p>}
     <p className="rc-note">{s.byLink && <strong>Allow control opens your camera and starts sharing. </strong>}
-      The controller can see live video, take photos, record silent clips, flip cameras and zoom. Anyone watching can make a screen recording.</p>
+      The controller can see video, take timed photos, record silent clips, switch lenses and zoom. You choose which original photos to send. Anyone watching can record the screen.</p>
     <button type="button" className="rc-main" disabled={!valid||s.approving} onClick={()=>s.approve(value)}><Check/>Allow control</button>
     {s.approving && <p role="status">{s.byLink?'Opening your camera… Allow camera access if prompted.':'Starting live preview…'}</p>}
     <button className="rc-text" type="button" onClick={()=>s.end('Request declined.')}>Decline</button>
@@ -168,7 +174,8 @@ function RemoteSession({link,join,ask,protectAlbum}:{link:Invite|null;join:(link
   const s=useSession(link)
   const {phase,host}=s
   const [grid,setGrid]=useState(false)
-  const [subject,choose]=useState('group portrait')
+  const [tool,select]=useState<Tool>(null)
+  const [target,mark]=useState<Target>()
   const active=phase!=='idle' && phase!=='ended'
   const live=phase==='live'
   const videoOn=(host && active && (!s.byLink || !!s.info)) || live
@@ -177,20 +184,33 @@ function RemoteSession({link,join,ask,protectAlbum}:{link:Invite|null;join:(link
   const status=s.info?.recording?'Recording':interrupted?'Interrupted':live?'Live':videoOn?'Private preview':host?'Camera off':'Waiting for camera'
   const leaveDialog=useRef<HTMLDialogElement>(null)
   const destination=useRef('')
+  useEffect(()=>{
+    if(!live) {select(null);setGrid(false)}
+    if(s.running) {
+      select(null)
+      s.video.current?.scrollIntoView({block:'center'})
+    }
+  },[live,s.running,s.video])
+  useEffect(()=>{
+    if(s.info?.recording || s.full) select(open=>open==='Timer' || open==='Command'?null:open)
+  },[s.info?.recording,s.full])
   useLayoutEffect(()=>{
-    if(!s.album.length) return
+    if(!s.album.length && !live) {
+      leaveDialog.current?.close()
+      return
+    }
     const leave=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue=true}
     // In-app links and Back can change the fragment without beforeunload.
     protectAlbum.current=next=>{
       destination.current=next
       leaveDialog.current?.showModal()
     }
-    window.addEventListener('beforeunload',leave)
+    if(s.album.length) window.addEventListener('beforeunload',leave)
     return ()=>{
       protectAlbum.current=null
       window.removeEventListener('beforeunload',leave)
     }
-  },[s.album.length,protectAlbum])
+  },[s.album.length,live,protectAlbum])
   return <section className={'rc '+(live?'rc-live':'')} aria-labelledby="remote-title">
     <div className="rc-head">
       <a href="#"><ArrowLeft/>Help Center</a>
@@ -205,7 +225,13 @@ function RemoteSession({link,join,ask,protectAlbum}:{link:Invite|null;join:(link
           <span className="rc-badge"><i className={s.info?.recording?'recording':live&&!interrupted?'online':''}/>{status}</span>
           {live ? <button aria-label="Composition grid" aria-pressed={grid} onClick={()=>setGrid(v=>!v)}><Grid3X3/></button> : <MicOff/>}
         </div>
-        {grid && live && <CompositionGrid video={s.video}/>}
+        {(grid || target) && live && <CompositionGrid video={s.video} grid={grid} target={target}/>}
+        {live && s.info && s.studio && <Ink video={s.video} active={tool==='Draw'} done={()=>select(null)}
+          lens={s.info.lens} send={s.sendInk} subscribe={s.subscribe}/>}
+        {s.countdown && <div className="rc-countdown" data-testid="countdown" role="status">
+          <strong>{s.countdown.seconds || (s.countdown.index+' / '+s.countdown.total)}</strong>
+          <button onClick={s.cancel} aria-label="Cancel timer"><X size={18}/>Cancel timer</button>
+        </div>}
         {!videoOn && <div className="rc-marks"><div/><div/><div/><div/></div>}
         {s.playBlocked && <button className="rc-main rc-play" onClick={s.play}>Play preview</button>}
       </div>
@@ -221,7 +247,7 @@ function RemoteSession({link,join,ask,protectAlbum}:{link:Invite|null;join:(link
               <p><Globe2/>You can connect from a different network.</p>
               <p><LockKeyhole/>You won’t need to share this phone’s camera.</p>
             </>}
-            <p><MicOff/>No audio. Files stay on the camera phone.</p>
+            <p><MicOff/>No audio. Photo sharing needs approval.</p>
           </div>
           <StartOptions session={s}/>
           {host && <JoinPaste join={join}/>}
@@ -239,39 +265,33 @@ function RemoteSession({link,join,ask,protectAlbum}:{link:Invite|null;join:(link
           <h2>{host?'Camera connected':'Camera controls'}</h2>
           <ConnectionDetails connection={s.connection}/>
           {s.connection?.usageWarning && <p role="alert">Near the 400 MB relay limit. Stop recording now to keep your clip.</p>}
-          <p className="rc-note">{host?'Your controller can see and operate this camera.':'Save photos and clips on the camera phone.'}</p>
           <Controls session={s}/>
-          <details className="rc-advice">
-            <summary><Sparkles size={18}/>AI framing tips</summary>
-            <p className="rc-note">Ask about a scene. Only text goes to AI Connect. No camera images are shared with AI.</p>
-            <select aria-label="Scene" value={subject} onChange={e=>choose(e.target.value)}>
-              <option>group portrait</option><option>self-portrait</option><option>product photo</option><option>landscape</option>
-            </select>
-            <button className="rc-text" onClick={()=>ask('Using the Camera remote guide, give me three framing and lighting tips for a '+subject+'. I am using the Focal two-phone remote. You cannot see the image.')}>Ask for tips <ArrowRight size={16}/></button>
-          </details>
+          {s.studio && <Studio session={s} tool={tool} select={select} ask={ask} mark={mark}/>}
+          <TransferPanel session={s}/>
         </>}
         {phase==='ended' && <>
           <p>The camera and controls are disconnected.</p>
           {host?<StartOptions session={s}/>:
-            <button className="rc-main" onClick={()=>join(null)}>Back to camera remote</button>}
+            <button className="rc-main" onClick={()=>s.album.length?protectAlbum.current?.('#remote'):join(null)}>Back to camera remote</button>}
         </>}
         {s.failure && <p role="alert">{s.failure}</p>}
         <p className="rc-result" role="status">{s.message}</p>
         {s.relay===false && (phase==='starting'||phase==='scan') &&
           <p className="rc-note">The video relay is unavailable. A direct connection can still work. If pairing fails, try the same Wi-Fi.</p>}
-        {active && <p className="rc-note">Once approved, keep both screens open. Leaving ends the live session. Sessions last up to 30 minutes.</p>}
+        {active && <p className="rc-note">{live?'Keep both pages open. Leaving ends the session.':'After approval, keep both pages open.'} Sessions last up to 30 minutes.</p>}
       </div>
     </div>
     <Album session={s}/>
     <dialog ref={leaveDialog} className="rc-leave" aria-labelledby="leave-title">
-      <h2 id="leave-title">Clear captures and leave?</h2>
-      <p>Any photos and videos you haven’t saved will be lost.</p>
-      <button className="rc-main" onClick={()=>leaveDialog.current?.close()}>Stay and save</button>
+      <h2 id="leave-title">{s.album.length?'Clear captures and leave?':'End the camera session?'}</h2>
+      <p>{s.album.length?'Any photos and videos you haven’t saved will be lost.':'Leaving disconnects both phones. You’ll need a new invitation to reconnect.'}</p>
+      <button className="rc-main" onClick={()=>leaveDialog.current?.close()}>{s.album.length?'Stay and save':'Stay connected'}</button>
       <button className="rc-text" onClick={()=>{
         protectAlbum.current=null
         leaveDialog.current?.close()
-        location.hash=destination.current
-      }}>Clear and leave</button>
+        if(destination.current==='#remote' && !host) join(null)
+        else location.hash=destination.current
+      }}>{s.album.length?'Clear and leave':'End and leave'}</button>
     </dialog>
     {!active && <p className="rc-foot"><LockKeyhole size={16}/> WebRTC encrypts live video, whether sent directly or through a Cloudflare TURN relay. <a href="#guide/remote">How it works</a></p>}
   </section>

@@ -32,11 +32,23 @@ Use current browsers with WebRTC and internet access. The two phones can be in d
 2. On the second phone, open the invitation within two minutes and tap **Connect to camera**. Send the six digits back privately. Return to Focal before the owner approves.
 3. On the camera phone, confirm who sent the code, enter the six digits, tap **Allow control** and allow camera access if asked. The controller can now see the preview and operate the camera.
 4. Keep both pages visible. Use **Photo** or record a silent clip. Video, zoom and lens switching depend on hardware and browser support. Clips are limited to 60 seconds and 32 MB.
-5. Stop recording before tapping **End session**. Save the files on the camera phone before leaving or reloading. Hiding either live page ends the session, as does the 30-minute limit.
+5. Stop recording before tapping **End session**. Save the files you want on each phone before leaving or reloading. Hiding either live page ends the session, as does the 30-minute limit.
+
+### Direct the shot
+
+| Control | Try it while connected |
+| --- | --- |
+| **Timer** | Set a delay of 3, 5 or 10 seconds, or choose **Off**. Take one to five photos. Both phones show the countdown and either can tap **Cancel timer**. |
+| **Draw** | Mark the preview with a pen, arrow or circle from either phone. Undo a mark or clear the drawing. Marks disappear after about 30 seconds and stay out of the photo. |
+| **Director** | Choose a scene such as **Product** and tap **Analyze frame**. Your browser checks brightness, contrast, near-white pixels and areas of strong detail locally. **Ask AI director** sends the scene and numbers as text through TensorPass AI Connect for advice. |
+| **Command** | Type “Take 3 photos in 5 seconds”, “Flip” or “Zoom to 2x” on a supported camera. The browser interprets supported English commands locally. Choose **Review command**, check the proposed actions, then tap **Run command** to execute them. |
+| **Request original** | On the controller, request the latest shareable photo. On the camera phone, choose **Send original** or **Decline**. If the camera owner offers a photo first, the controller must accept it. Tap **Save JPEG** to keep the file. |
+
+Originals are the exact saved JPEGs, up to 12 MiB each. The browser uses the best available still capture or falls back to a video frame. A JPEG may contain camera or location metadata. Transfers use the encrypted WebRTC connection and exclude videos.
 
 During a live session, open the connection row under the preview. **Direct** means the two devices are connected directly. **Relay** means at least one endpoint is using Cloudflare TURN. **Unknown** means the browser hasn't identified the active path. Round-trip time and recent packet loss help explain a delayed preview. The browser keeps those measurements on your device.
 
-The [pairing service](api/remote.js) holds encrypted connection details for up to two minutes. A separate database enforces [shared limits](docs/operations.md#shared-limits-and-bandwidth). Cloudflare may handle encrypted traffic and network metadata. The controller could record the preview or see your network address. Focal requests no microphone access. Optional **AI framing tips** send text only. The AI cannot see or operate the camera.
+The [pairing service](api/remote.js) holds encrypted connection details for up to two minutes. A separate database enforces [shared limits](docs/operations.md#shared-limits-and-bandwidth). Cloudflare may handle encrypted traffic and network metadata. The controller could record the preview or see your network address. Focal requests no microphone access. The AI cannot see the preview, receive captures or operate the camera.
 
 ## How AI Connect works
 

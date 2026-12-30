@@ -16,7 +16,7 @@ The [GitHub Actions workflow](../.github/workflows/ci.yml) installs locked depen
 
 ## Release checks performed locally
 
-The camera remote build passed 108 Node tests and 48 Playwright checks across desktop Chrome, emulated iPhone 13 WebKit and emulated Pixel 5 Chrome. Browser checks included all nine walkthroughs, offline reloads, blocked storage, a missing assistant bundle, sign-in cancellation and layouts from 320 to 1487 pixels wide. Automated accessibility checks found no violations across ten states at two widths. Manual accessibility evaluation and physical iPhone testing remain pending.
+The camera remote build passed 165 Node tests and 49 Playwright checks across desktop Chrome, emulated iPhone 13 WebKit and emulated Pixel 5 Chrome. Browser checks included all nine walkthroughs, offline reloads, blocked storage, a missing assistant bundle, sign-in cancellation and layouts from 320 to 1487 pixels wide. Automated accessibility checks found no violations across ten states at two widths. Manual accessibility evaluation and physical iPhone testing remain pending.
 
 ### Camera remote
 
@@ -25,6 +25,16 @@ The [database tests](../tests/quota-db.test.mjs) execute the release SQL in a di
 The [connection tests](../tests/remote-quality.test.mjs) cover missing or stale stats, video transport selection, loss and round-trip estimates, interruption, byte thresholds and cancellation. Local Chrome verified a Direct label, unavailable browser stats and the preview sender limits before and after switching cameras. The 400 MB stop uses simulated counters. No test deliberately exhausted the live service.
 
 The [two-device tests](../e2e/pairing.spec.ts) decode the rendered QR code or copy a private link and connect two isolated browser contexts using WebRTC. The link test simulates messaging the invitation and returning the code. It confirms the camera remains off until the owner explicitly approves. [Relay operations](operations.md#turn-relay) describes a second mode that requires the deployed service and checks that TURN was selected on both endpoints. A canvas supplies moving test frames. The tests check that the controller receives no video before approval, a wrong code blocks approval, and declining closes both ends. After approval they check the preview pixels, grid position, zoom, lens switching, photo and silent clip downloads, disconnection and the save-before-leaving dialog. Separate browser checks cover permission denial, invalid links and a missing remote bundle. No physical camera or AI account is needed for these tests.
+
+### Camera tools
+
+The paired browser test cancels a countdown from the other device and runs a reviewed zoom and three-photo burst. It declines and accepts transfers in each direction and compares the controller download with the camera's saved JPEG byte for byte. It also checks shared drawing and clearing. The local frame analysis makes no network requests. A scripted wallet verifies the AI Connect guide search and the return to live video without requiring a provider account.
+
+Use the [two-phone checklist](camera-validation.md#two-phone-acceptance-checks) for the [live toolbar](../README.md#direct-the-shot). Record results separately for browser fixtures and physical devices.
+
+- **Timer and Draw** — Check that cancellation on either phone stops a pending burst. Confirm that both previews show the same marks and that the saved image is clean.
+- **Director and Command** — Keep frame analysis and command review local. Check that only an explicit AI request sends scene measurements as text, and that a reviewed command waits for **Run command**.
+- **Original transfer** — Compare the saved JPEGs byte for byte after approval. Check declines, unaccepted offers, the 12 MB limit and video exclusion. Record whether the camera provided a still or the browser used a video frame.
 
 ### Remote check on physical Android
 

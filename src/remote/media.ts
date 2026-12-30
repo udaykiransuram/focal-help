@@ -1,4 +1,11 @@
-export type Shot = {url: string; type: 'photo' | 'video'; name: string; size: number}
+export type Shot = {
+  url: string
+  type: 'photo' | 'video'
+  name: string
+  size: number
+  blob?: Blob
+  source?: 'native' | 'preview'
+}
 export type Lens = 'user' | 'environment'
 export type CameraInfo = {
   lens: Lens
@@ -22,6 +29,7 @@ type Callbacks = {
 const maxBytes = 32 * 1024 * 1024
 const maxDuration = 60_000
 const finishTimeout = 10_000
+let captureNumber = 0
 
 function recordingFormat() {
   if (typeof MediaRecorder === 'undefined') return
@@ -78,6 +86,9 @@ export class Camera {
   private info?: CameraInfo
   private recorder?: MediaRecorder
   private timer?: ReturnType<typeof setTimeout>
+  private cancelStill?: () => void
+  private previewOnly = new WeakSet<MediaStreamTrack>()
+  private exposing = new WeakSet<MediaStreamTrack>()
   private busy = false
   private closed = false
 
@@ -210,28 +221,31 @@ export class Camera {
       if (this.closed) return false
       const actual = track.getSettings().zoom
       if (actual === undefined || !Number.isFinite(actual) || actual < minZoom || actual > maxZoom) {
+        this.update({})
         return this.fail('This camera couldn’t adjust zoom.')
       }
       this.update({zoom: actual})
       // Browsers may silently skip an unsupported advanced constraint.
-      if (Math.abs(actual - zoom) > zoomStep) return this.fail('This camera couldn’t adjust zoom.')
+      if (Math.abs(actual - zoom) > Math.min(zoomStep / 2, 1e-5 * zoom)) return this.fail('This camera couldn’t adjust zoom.')
       return true
     } catch {
+      this.update({})
       return this.fail('This camera couldn’t adjust zoom.')
     } finally {
       this.busy = false
     }
   }
 
-  private save(blob: Blob, type: Shot['type']) {
+  private save(blob: Blob, type: Shot['type'], source?: Shot['source']) {
     if (this.closed) return false
     if (!blob.size) return this.fail('Nothing was captured. Try again.')
     const extension = type === 'photo' ? 'jpg' : blob.type.startsWith('video/mp4') ? 'mp4' : 'webm'
-    const name = 'Focal-' + new Date().toISOString().replace(/[:.]/g, '-') + '.' + extension
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+    const name = 'Focal-' + stamp + '-' + String(++captureNumber).padStart(3,'0') + '.' + extension
     let url: string | undefined
     try {
       url = URL.createObjectURL(blob)
-      this.callbacks.shot({url, type, name, size: blob.size})
+      this.callbacks.shot({url, type, name, size: blob.size, ...(type === 'photo' ? {blob, source} : {})})
       return true
     } catch {
       if (url) URL.revokeObjectURL(url)
@@ -239,24 +253,82 @@ export class Camera {
     }
   }
 
-  async capture() {
-    if (this.closed || this.busy || !this.stream) return false
+  private async waitForPhoto(signal: AbortSignal | undefined,
+    take: (cancelled: () => boolean) => Promise<Blob | null | undefined>) {
+    if (signal?.aborted || this.closed) return
+    let cancelled = false
+    const timeout = new Promise<undefined>(resolve => {
+      this.cancelStill = () => { cancelled = true; resolve(undefined) }
+    })
+    const cancel = this.cancelStill!
+    const timer = setTimeout(cancel, 4500)
+    signal?.addEventListener('abort', cancel, {once: true})
+    try {
+      return await Promise.race([take(() => cancelled).catch(() => undefined), timeout])
+    } finally {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', cancel)
+      this.cancelStill = undefined
+    }
+  }
+
+  // One hardware exposure at most. If a driver stalls or yields a different
+  // format, use the existing preview for this track instead of retrying a shutter.
+  private async still(track: MediaStreamTrack, signal?: AbortSignal) {
+    if (typeof ImageCapture !== 'function' || 'canvas' in track || this.previewOnly.has(track) || this.exposing.has(track)) return
+    const photo = await this.waitForPhoto(signal, async cancelled => {
+      const capture = new ImageCapture(track)
+      const caps = await capture.getPhotoCapabilities()
+      if (cancelled() || !this.visible() || track.readyState !== 'live') return
+      // Do not rely on an unknown flash default, or permit a red-eye preflash.
+      if (!caps.fillLightMode?.includes('off') || caps.redEyeReduction === 'always') return
+      const options: PhotoSettings = {fillLightMode: 'off'}
+      if (caps.redEyeReduction === 'controllable') options.redEyeReduction = false
+      const width = caps.imageWidth?.max, height = caps.imageHeight?.max
+      if (width && height && Number.isSafeInteger(width) && Number.isSafeInteger(height) && width > 0 && height > 0) {
+        options.imageWidth = width
+        options.imageHeight = height
+      }
+      // A physical exposure already in progress cannot be revoked. Ignore its
+      // result after cancellation and never overlap it with another exposure.
+      this.exposing.add(track)
+      let blob: Blob
+      try { blob = await capture.takePhoto(options) }
+      finally { this.exposing.delete(track) }
+      if (cancelled() || blob.type !== 'image/jpeg' || blob.size < 4) return
+      const head = new Uint8Array(await blob.slice(0,3).arrayBuffer())
+      if (head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return blob
+    })
+    if (!photo && !signal?.aborted) this.previewOnly.add(track)
+    return photo
+  }
+
+  async capture(signal?: AbortSignal) {
+    if (signal?.aborted || !this.visible() || this.busy || this.recorder || !this.stream) return false
+    const [track] = this.stream.getVideoTracks()
+    if (track?.readyState !== 'live') return false
     const {videoWidth, videoHeight, readyState} = this.video
     if (!videoWidth || !videoHeight || readyState < 2) return this.fail('Wait for the live preview, then try again.')
     this.busy = true
-    const canvas = document.createElement('canvas')
+    let canvas: HTMLCanvasElement | undefined
     try {
-      canvas.width = videoWidth
-      canvas.height = videoHeight
+      const original = await this.still(track,signal)
+      if (signal?.aborted || !this.visible() || track.readyState !== 'live') return false
+      if (original) return this.save(original, 'photo', 'native')
+      canvas = document.createElement('canvas')
+      canvas.width = this.video.videoWidth
+      canvas.height = this.video.videoHeight
       const context = canvas.getContext('2d')
       if (context) {
         context.drawImage(this.video, 0, 0)
-        const photo = await new Promise<Blob | null>(done => canvas.toBlob(done, 'image/jpeg', 0.94))
-        if (photo) return this.save(photo, 'photo')
+        const photo = await this.waitForPhoto(signal,
+          () => new Promise<Blob | null>(done => canvas!.toBlob(done, 'image/jpeg', 0.94)))
+        if (signal?.aborted || !this.visible() || track.readyState !== 'live') return false
+        if (photo?.type === 'image/jpeg') return this.save(photo, 'photo', 'preview')
       }
     } catch { /* Failed draw or encode. Keep the live stream usable. */ }
     finally {
-      canvas.width = canvas.height = 0
+      if (canvas) canvas.width = canvas.height = 0
       this.busy = false
     }
     return this.fail('Couldn’t take the photo. Try again.')
@@ -338,6 +410,7 @@ export class Camera {
   close() {
     if (this.closed) return
     this.closed = true
+    this.cancelStill?.()
     this.discardRecording()
     this.detach()
     void this.callbacks.track(null).catch(() => {})

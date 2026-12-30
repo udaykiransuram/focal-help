@@ -1,15 +1,35 @@
 import type {CameraInfo} from './media.ts'
+import type {CapturePlan} from './commands.ts'
+import {readInk,type InkMessage} from './ink.ts'
+import {validPlan,validProgress,type Progress} from './sequence.ts'
 
 export type Command = 'photo'|'record'|'stop'|'flip'|{zoom:number}
 export type Packet = {kind:'verify';code:string} | {kind:'live'} | {kind:'state';info:CameraInfo} |
   {kind:'command';action:Command} | {kind:'saved';media:'photo'|'video'} |
-  {kind:'end'|'heartbeat'|'busy'|'failed'|'full'|'space'}
+  {kind:'ink';mark:InkMessage} | {kind:'plan';plan:CapturePlan} | {kind:'tick';progress:Progress} |
+  {kind:'available';photo:boolean} |
+  {kind:'end'|'heartbeat'|'busy'|'failed'|'full'|'space'|'cancel'|'cancelled'|'complete'|'studio'}
+
+export function allowedPacket(p:Packet,host:boolean) {
+  if(p.kind==='ink' || p.kind==='studio') return true
+  if(host) return p.kind==='command' || p.kind==='plan' || p.kind==='cancel'
+  return ['state','saved','available','tick','busy','failed','full','space','cancelled','complete'].includes(p.kind)
+}
 
 export function readPacket(value:unknown): Packet | null {
-  if (typeof value!=='string'||value.length>512) return null
+  if (typeof value!=='string'||value.length>4096) return null
   let p
   try { p=JSON.parse(value) } catch { return null }
+  if(p?.kind!=='ink' && value.length>512) return null
   switch(p?.kind) {
+    case 'ink': {
+      const mark=readInk(p.mark)
+      return mark ? {kind:'ink',mark} : null
+    }
+    case 'plan': return validPlan(p.plan) ? {kind:'plan',plan:p.plan} : null
+    case 'tick': return validProgress(p.progress) ? {kind:'tick',progress:p.progress} : null
+    case 'available': return typeof p.photo==='boolean' ? {kind:'available',photo:p.photo} : null
+    case 'cancel': case 'cancelled': case 'complete': case 'studio':
     case 'end': case 'heartbeat': case 'live': case 'busy': case 'failed': case 'full': case 'space':
       return {kind:p.kind}
     case 'verify':

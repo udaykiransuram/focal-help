@@ -19,6 +19,7 @@ These guides are for the Focal demo only. When asked about a real camera model, 
 For lost photos or a card asking to be formatted, tell the visitor to stop using that card. Never suggest formatting to recover photos.
 If a charge lamp flashes, advise disconnecting the cable and consulting the manufacturer's instructions.
 The Camera remote is a real web feature for two phones. For phone remote controls or framing advice, use search_guides with "remote shutter" and base advice on its framing notes. You cannot see video, access a pairing code, or operate either device. Never ask for the pairing link or code.
+For an AI camera director request with brightness measurements, use the supplied numeric measurements and the remote guide. Suggest two small adjustments the photographer can try now. Relate one to the measured light and one to framing. A detail center indicates contrast, not a recognized subject. Never claim you saw a photo. No troubleshooting flow is needed for this request.
 For a new problem with phone connection, photo quality, battery or memory cards, call troubleshoot with the matching area.
 Ask its question once and stop. The page draws the returned choices as buttons. Do not list the choices yourself.
 For questions about the current step, call current_step when available. It provides the exact instruction and a practical hint.
@@ -71,6 +72,10 @@ function ChatHelp({question, close}: {question?: string, close: () => void}) {
     if (state.status === 'error') reportFailure('connection')
   }, [state.status])
   const [route, id] = location.hash.split('/')
+  if (route==='#remote' || location.pathname==='/remote') return <div className="chat-help">
+    <span role="status">{accountHint(state)}</span>{' '}
+    <button onClick={close}>Back to camera</button>
+  </div>
   const inSteps = route === '#troubleshoot' && areaForGuide(id)
   const area = question && matchArea(question)
   const href = inSteps ? '#troubleshoot/' + id : area ? '#troubleshoot/' + area : '#troubleshoot'

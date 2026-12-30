@@ -1,0 +1,26 @@
+.rc-screen .rc-ink {
+  position:absolute; inset:0; margin:auto; pointer-events:none; z-index:2;
+}
+.rc-ink[data-active=true] {
+  pointer-events:auto; touch-action:none; cursor:crosshair;
+  user-select:none; -webkit-user-select:none; -webkit-touch-callout:none;
+}
+.rc-live .rc-overlay { pointer-events:none }
+.rc-live .rc-overlay button { pointer-events:auto }
+.rc-screen .rc-play { z-index:4 }
+.rc-ink-tools {
+  display:grid; grid-template-columns:repeat(6,minmax(0,1fr));
+  position:absolute; bottom:9px; left:50%; transform:translateX(-50%); z-index:4;
+  padding:4px; width:min(284px,calc(100% - 12px)); border-radius:30px;
+  background:#151310ee; color:white; box-shadow:0 1px 6px #0003;
+}
+.rc-ink-tools button {
+  min-width:0; justify-content:center; min-height:44px; border-radius:24px;
+}
+.rc-ink-tools button[aria-pressed=true] { color:var(--ink); background:#ffd245 }
+.rc-ink-tools button:focus-visible { outline-color:white; outline-offset:-2px }
+.rc-ink-tools svg { width:20px; height:20px; stroke-width:2 }
+.rc-ink-tools [role=status] {
+  position:absolute; bottom:calc(100% + 6px); justify-self:center; font-size:14px;
+  padding:5px 12px; border-radius:20px; background:#151310ee;
+}
