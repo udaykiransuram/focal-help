@@ -61,11 +61,11 @@ export class Peer {
     this.conn=new RTCPeerConnection({iceServers:local?[]:[discovery]})
     this.conn.onconnectionstatechange=()=>{
       if(this.conn.connectionState==='disconnected' && this.allowed) events.interrupted()
-      if (['failed','closed'].includes(this.conn.connectionState)) this.finish(this.connectionError())
+      if (['failed','closed'].includes(this.conn.connectionState)) this.finish(this.connectionError(),false)
     }
     this.conn.oniceconnectionstatechange=()=>{
       if(this.conn.iceConnectionState==='disconnected' && this.allowed) events.interrupted()
-      if (this.conn.iceConnectionState==='failed') this.finish(this.connectionError())
+      if (this.conn.iceConnectionState==='failed') this.finish(this.connectionError(),false)
     }
     if(this.host) {
       this.owner=token(32)
@@ -95,14 +95,16 @@ export class Peer {
   private attach(channel:RTCDataChannel) {
     if(this.finished || this.channel || channel.label!=='focal-remote-v1') {channel.close();return}
     this.channel=channel
-    channel.onclose=()=>this.finish('The other device disconnected.')
-    channel.onerror=()=>this.finish(this.connectionError())
+    channel.onclose=()=>this.finish('The other device disconnected.',false)
+    channel.onerror=()=>this.finish(this.connectionError(),false)
     channel.onmessage=({data})=>{
       if(this.finished) return
       const p=readPacket(data)
       if(!p) return
       this.lastSeen=Date.now()
-      if(p.kind==='end') return this.finish('The other device ended the session.')
+      // The sender has already begun shutting down. Echoing this message
+      // can raise an asynchronous send error in WebKit even while open.
+      if(p.kind==='end') return this.finish('The other device ended the session.',false)
       if(p.kind==='heartbeat') return
       if(!this.host && !this.allowed) {
         if(p.kind==='verify' && !this.checkCode) {
@@ -268,15 +270,15 @@ export class Peer {
     void signal('end',this.link.room,{owner:this.owner}).catch(()=>{})
   }
 
-  private finish(reason:string) {
+  private finish(reason:string,notify=true) {
     if(this.finished) return
-    this.close()
+    this.close(notify)
     this.events.ended(reason)
   }
 
-  close() {
+  close(notify=true) {
     if(this.finished) return
-    this.send({kind:'end'})
+    if(notify) this.send({kind:'end'})
     this.finished=true
     this.allowed=false
     this.abort.abort()

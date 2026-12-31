@@ -16,7 +16,7 @@ The [GitHub Actions workflow](../.github/workflows/ci.yml) installs locked depen
 
 ## Release checks performed locally
 
-The camera remote build passed 170 Node tests and 52 Playwright checks across desktop Chrome, emulated iPhone 13 WebKit and emulated Pixel 5 Chrome. Browser checks included all nine walkthroughs, offline reloads, blocked storage, a missing assistant bundle, sign-in cancellation and layouts from 320 to 1487 pixels wide. Automated accessibility checks found no violations across ten states at two widths. Manual accessibility evaluation and physical iPhone testing remain pending.
+The camera remote build passed 172 Node tests and 52 Playwright checks across desktop Chrome, emulated iPhone 13 WebKit and emulated Pixel 5 Chrome. Browser checks included all nine walkthroughs, offline reloads, blocked storage, a missing assistant bundle, sign-in cancellation and layouts from 320 to 1487 pixels wide. Automated accessibility checks found no violations across ten states at two widths. Manual accessibility evaluation and physical iPhone testing remain pending.
 
 ### Camera remote
 
@@ -88,6 +88,16 @@ npm run test:e2e
 ```
 
 Playwright starts its own local preview. On macOS, if bundled Chromium cannot make local peer connections, run `PLAYWRIGHT_USE_CHROME=1 npm run test:e2e` with Chrome installed. A [scripted wallet](../e2e/assistant.spec.ts) exercises the real SDK without contacting an AI provider. It verifies clickable tool results, a 503 followed by explicit retry, weekly and account quotas, a stalled request and cancellation. The [browser journeys](../e2e/journeys.spec.ts) check bookmarks, privacy, search, recovery prompts, persistent progress, summary downloads and offline help. The [probe test](../e2e/monitor.spec.ts) injects a reporting outage. Only the test browser receives the fixture.
+
+### Pair iPhone and Android browser profiles
+
+After a local build, run `node e2e/mobile-pair.mjs` on a machine with Google Chrome and Playwright WebKit installed. The [cross-browser test](../e2e/mobile-pair.mjs) pairs the iPhone 13 WebKit and Pixel 5 Chrome profiles, then switches the camera and controller roles. For local direct discovery only, Chrome uses simulated device permission in a temporary browser configured with fake media. The [moving camera fixture](../e2e/virtual-camera.mjs) uses Focal’s sample image. Neither side opens physical devices. Set `FOCAL_MOBILE_REPORT` to a local directory for screenshots of the live controls.
+
+For a deliberate production check, `FOCAL_TURN_TEST=1 node e2e/mobile-pair.mjs` uses two invitations and up to four relay credentials. It verifies the selected relay on both peers. Both modes check the wrong-code gate, moving silent video, timer cancellation, reviewed zoom and burst, JPEG consent and byte equality, lens changes, shared annotations, local Director analysis, clip playback, a single photo and disconnect.
+
+The controller ends each session by default. Run again with `FOCAL_CAMERA_ENDS=1` to hang up from the camera in both directions. Each time, only the initiating peer should send an end notification. Both peers must close with no errors or live tracks left behind.
+
+To test a candidate before deployment, set `FOCAL_LOCAL_BUILD=1` alongside `FOCAL_TURN_TEST=1`. Only the test browsers receive the local build. They still use the public pairing API and real relay credentials. The browser profiles share a computer. They cannot verify physical lenses, native permission prompts, separate cellular networks or an optical scan. The cross-browser test sends no AI question.
 
 ### Local load test
 
