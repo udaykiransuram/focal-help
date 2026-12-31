@@ -32,10 +32,16 @@ export async function unseal(link: Invite, type: 'offer'|'answer', value: string
   return new TextDecoder().decode(plain)
 }
 
-export class SignalError extends Error {}
+export class SignalError extends Error {
+  readonly status?:number
+  constructor(message:string,status?:number) {
+    super(message)
+    this.status=status
+  }
+}
 
 type Operation = 'ice'|'create'|'join'|'answer'|'poll'|'end'
-class TemporaryFailure extends Error {}
+export class TemporaryFailure extends Error {}
 
 export async function signal(op: Operation, room: string,
     payload: {owner?: string; data?:string}, abort?:AbortSignal) {
@@ -73,12 +79,17 @@ async function request(op: Operation, room: string,
       abort?.throwIfAborted()
       throw new TemporaryFailure()
     }
-    if (res.status>=500) throw new TemporaryFailure()
+    if (res.status>=500 || res.status===408) throw new TemporaryFailure()
     if (res.status===404 || res.status===409 || res.status===410)
-      throw new SignalError('This invitation has expired or was already used. Start a new session on the camera phone.')
-    if (res.status===429) throw new SignalError('Too many pairing attempts. Wait a minute and start again.')
+      throw new SignalError('This invitation has expired or was already used. Start a new session on the camera phone.',res.status)
+    if (res.status===429) throw new SignalError('Too many pairing attempts. Wait a minute and start again.',res.status)
     if (res.status!==200) throw new Error()
-    const result = await res.json()
+    const result = await res.json().catch(error=>{
+      // The server may have committed before the response body was lost.
+      abort?.throwIfAborted()
+      if(op==='create') throw new TemporaryFailure()
+      throw error
+    })
     if (result?.ok!==true) throw new Error()
     return result as {ok:true; data:string|null; remainingMs?:number; iceServers?:RTCIceServer[]}
   } finally {

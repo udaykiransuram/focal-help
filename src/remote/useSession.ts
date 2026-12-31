@@ -374,7 +374,8 @@ export function useSession(invite:Invite|null) {
       const link=new Peer(invite,{
         relay:(available:boolean)=>{if(session===generation.current) setRelay(available)},
         connection:value=>{if(session===generation.current && live.current) setConnection(value)},
-        ready:(url,expiresAt)=>{setQR({url,expiresAt});change('scan')},
+        recovering:()=>setMessage('Connection interrupted. Checking your invitation…'),
+        ready:(url,expiresAt)=>{setMessage('');setQR({url,expiresAt});change('scan')},
         verify:digits=>{setQR(null);setCode(digits);change('confirm')},
         live:()=>{
           if(document.hidden) {end();return}

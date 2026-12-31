@@ -1,4 +1,4 @@
-import {invite, seal, signal, SignalError, unseal, type Invite, token} from './signal.ts'
+import {invite, seal, signal, SignalError, TemporaryFailure, unseal, type Invite, token} from './signal.ts'
 import {makePairLink} from './pairlink.ts'
 import {allowedPacket,readPacket, type Packet} from './protocol.ts'
 import {watchConnection, type Connection} from './quality.ts'
@@ -6,6 +6,7 @@ import {replacePreview} from './preview.ts'
 
 type Events = {
   relay?: (available:boolean)=>void
+  recovering?: ()=>void
   connection: (value:Connection)=>void
   ready: (url:string, expires:number)=>void
   verify: (code:string)=>void
@@ -43,8 +44,7 @@ export class Peer {
   private events:Events
   private host:boolean
   private finished = false
-  private used = false
-  private createAttempted = false
+  private pendingOffer?: {room:string,owner:string}
   private allowed = false
   private checkCode = ''
   private expiry?:number
@@ -154,20 +154,58 @@ export class Peer {
     if(!this.finished) this.events.relay?.(this.relays)
   }
 
-  async start() {
+  private async create(sdp:string) {
+    const data=await seal(this.link,'offer',sdp)
+    const abort=this.abort.signal
+    abort.throwIfAborted()
     const {room}=this.link
+    this.pendingOffer={room,owner:this.owner}
+    await signal('create',room,{owner:this.owner,data},abort)
+  }
+
+  private async publish(sdp:string) {
+    const abort=this.abort.signal
+    try {
+      await this.create(sdp)
+      return
+    } catch(error) {
+      if(!(error instanceof TemporaryFailure)) throw error
+    }
+    abort.throwIfAborted()
+    this.events.recovering?.()
+    // A missing response does not tell us whether the one-use create
+    // committed. Only the owner can confirm the unpublished offer.
+    await wait(350,abort)
+    try {
+      const result=await signal('poll',this.link.room,{owner:this.owner},abort)
+      if(result.data!==null) throw new Error('Unexpected invitation state')
+      return
+    } catch(error) {
+      if(!(error instanceof SignalError && error.status===404)) throw error
+    }
+    abort.throwIfAborted()
+    // The old claim may have been consumed even if storage failed. Never
+    // replay it. Reuse the negotiated transport and camera, but bind the
+    // offer to a fresh private room. The setup deadline stays in force.
+    this.forget()
+    this.link=invite()
+    this.owner=token(32)
+    await this.create(sdp)
+  }
+
+  async start() {
     const abort=this.abort.signal
     this.deadline(42_000,disconnected)
     try {
       if(this.host) {
         await this.configure()
         if(this.finished) return
-        const data=await this.local('offer')
+        const sdp=await this.local('offer')
         if(this.finished) return
         const expires=Date.now()+120_000
-        this.createAttempted=true
-        await signal('create',room,{owner:this.owner,data},abort)
+        await this.publish(sdp)
         if(this.finished) return
+        const {room}=this.link
         this.events.ready(makePairLink(room,this.link.key,location.origin),expires)
         this.deadline(expires-Date.now(),expired)
         let failures=0
@@ -188,12 +226,13 @@ export class Peer {
           break
         }
       } else {
+        const {room}=this.link
         const offer=await signal('join',room,{},abort)
         const sdp=await unseal(this.link,'offer',offer.data!)
         await this.configure()
         if(this.finished) return
         await this.conn.setRemoteDescription({type:'offer',sdp})
-        const data=await this.local('answer')
+        const data=await seal(this.link,'answer',await this.local('answer'))
         await signal('answer',room,{data},abort)
         if(!this.finished && !this.checkCode) this.deadline(30_000,this.connectionError())
       }
@@ -217,7 +256,7 @@ export class Peer {
       await wait(100,this.abort.signal)
     }
     if(!pc.localDescription?.sdp.includes('a=candidate:')) throw new SignalError(this.connectionError())
-    return seal(this.link,type,pc.localDescription.sdp)
+    return pc.localDescription.sdp
   }
 
   private activate() {
@@ -265,9 +304,10 @@ export class Peer {
   }
 
   private forget() {
-    if(!this.host || !this.createAttempted || this.used) return
-    this.used=true
-    void signal('end',this.link.room,{owner:this.owner}).catch(()=>{})
+    if(!this.pendingOffer) return
+    const {room,owner}=this.pendingOffer
+    this.pendingOffer=undefined
+    void signal('end',room,{owner}).catch(()=>{})
   }
 
   private finish(reason:string,notify=true) {

@@ -1,16 +1,22 @@
 // After npm run build, use node e2e/mobile-pair.mjs for a local two-engine check.
 // FOCAL_TURN_TEST=1 deliberately uses two live rooms and four relay credentials.
+// FOCAL_SWAP_INVITES=1 pairs the iPhone camera by link and the Pixel camera by QR.
 // Both engines use virtual cameras. No invitations are logged and no AI requests are made.
 import {chromium, webkit, devices, expect} from '@playwright/test'
 import {readFile, mkdir} from 'node:fs/promises'
 import {preview} from 'vite'
 import jsQR from 'jsqr'
 import {installCamera} from './virtual-camera.mjs'
+import {installDirectorWallet, walletRoles} from './director-wallet.ts'
+import {interruptInvitation, verifyRecovery} from './invitation-fault.ts'
 import {strict as assert} from 'node:assert'
 
 const relay = process.env.FOCAL_TURN_TEST === '1'
 const candidate = process.env.FOCAL_LOCAL_BUILD === '1'
 const cameraEnds = process.env.FOCAL_CAMERA_ENDS === '1'
+const swapInvites = process.env.FOCAL_SWAP_INVITES === '1'
+const recover = process.env.FOCAL_TEST_RECOVERY === '1'
+const director = process.env.FOCAL_TEST_DIRECTOR === '1'
 if(candidate && !relay) throw Error('Local build override only applies to TURN checks.')
 const origin = relay ? 'https://focal-help.vercel.app' : 'http://127.0.0.1:4195'
 const dir = process.env.FOCAL_MOBILE_REPORT
@@ -20,6 +26,44 @@ const button = (p,name) => p.getByRole('button',{name,exact:true})
 const tap = (p,name) => button(p,name).tap()
 const files = (p,type='photo') => p.getByRole('link',{name:'Save '+type,exact:true})
 const poll = (fn,timeout=10000) => expect.poll(fn,{timeout,intervals:[120,250,400]})
+
+// Never retain request bodies, URLs, WebRTC descriptions or browser error text.
+function observeSignals(page,role) {
+  const allowed = new Set(['ice','create','join','answer','poll','end'])
+  const requests = new WeakMap()
+  const entries = []
+  page.on('request',req=>{
+    if(req.method()!=='POST' || req.url()!==origin+'/api/remote') return
+    let op
+    try { op=req.postDataJSON()?.op } catch { return }
+    if(!allowed.has(op)) return
+    const entry={op,start:performance.now(),status:'pending'}
+    requests.set(req,entry)
+    entries.push(entry)
+  })
+  page.on('response',res=>{
+    const entry=requests.get(res.request())
+    if(entry) entry.status=res.status()
+  })
+  function finish(req,failed) {
+    const entry=requests.get(req)
+    if(!entry) return
+    entry.duration=Math.round(performance.now()-entry.start)
+    if(failed) entry.status='transport failure'
+  }
+  page.on('requestfinished',req=>finish(req,false))
+  page.on('requestfailed',req=>finish(req,true))
+  return failed=>{
+    const counts={}
+    for(const {op,status,start,duration} of entries) {
+      counts[op]=(counts[op]??0)+1
+      if(failed || status!==200) {
+        console.log(role,'signal',op,'status',status,'ms',duration??Math.round(performance.now()-start))
+      }
+    }
+    console.log(role,'signal counts',counts)
+  }
+}
 
 function probe(relay) {
   const device = window.lab = {requests:0, tracks:[], peers:[], copied:'',audio:false,states:[],candidates:[],ends:0}
@@ -63,9 +107,7 @@ async function phone(name,camera) {
     page.on('pageerror',err=>{
       console.log(name,err.message.includes('RTCDataChannel')?'data channel error':'page error')
     })
-    page.on('response',res=>{
-      if (res.url()===origin+'/api/remote' && res.status()!==200) console.log(name,'signal status',res.status())
-    })
+    const reportSignals=observeSignals(page,camera?'camera':'controller')
     await page.route('**/*',route=>{
       const req=route.request(), url=new URL(req.url())
       if (url.protocol==='blob:' || url.protocol==='data:') return route.continue()
@@ -84,7 +126,7 @@ async function phone(name,camera) {
     // Install both in one init script, before any application code runs.
     await page.addInitScript('('+installCamera.toString()+')('+JSON.stringify(camera?image:'')+',"'+(camera?'camera':'controller')+'");('+probe.toString()+')('+relay+')')
     console.log(name,ios?'WebKit':'Chrome',browser.version(),camera?'camera':'controller',page.viewportSize())
-    return {browser,page}
+    return {browser,page,reportSignals}
   } catch(e) {await browser.close();throw e}
 }
 
@@ -107,6 +149,7 @@ async function state(p) {
     return {requests,audio,states:window.lab.states,candidates:window.lab.candidates,ends:window.lab.ends,live:tracks.filter(t=>t.readyState==='live').length,
       lens:track?.getSettings().facingMode,zoom:track?.getSettings().zoom,
       sending:!!pc?.getSenders().some(s=>s.track?.readyState==='live'),
+      marks:document.querySelector('.rc-ink')?.getAttribute('data-marks'),
       open:peers.some(c=>c.signalingState!=='closed'),connection:pc?.connectionState, ice:pc?.iceConnectionState,relayed,
       overflow:document.documentElement.scrollWidth-innerWidth,visible:!document.hidden,
       video:v?.videoWidth||0, silent: !v?.srcObject?.getAudioTracks().length,playing:!!v?.videoWidth&&!v.paused,
@@ -137,9 +180,7 @@ async function motion(p) {
   }).toBe(true)
 }
 
-async function scan(page) {
-  const qr=page.getByRole('img',{name:'Pairing QR code'})
-  await qr.waitFor({timeout:45000})
+async function scan(qr) {
   const bits=await qr.evaluate(c=>c.toDataURL('image/png').length>100 && {
     width:c.width, pixels:Array.from(c.getContext('2d').getImageData(0,0,c.width,c.height).data.filter((_,i)=>i%4===0))
   })
@@ -164,17 +205,29 @@ async function session(camera,controller,byLink) {
     host=await phone(camera,true)
     guest=await phone(controller,false)
     const h=host.page, g=guest.page
+    if(recover) await interruptInvitation(h,byLink)
+    if(director) await installDirectorWallet(g)
     step(byLink?'private invitation':'virtual camera and QR')
     await h.goto(origin+'/remote',{waitUntil:'domcontentloaded'})
     const entry = await h.locator('script[type="module"][src]').first().getAttribute('src')
     assert(/^\/assets\/[\w.-]+\.js$/.test(entry))
     console.log('Client bundle',entry)
+    const started=performance.now()
     await tap(h,byLink?'Invite by link':'Start camera')
+    const target=byLink?button(h,'Copy link'):h.getByRole('img',{name:'Pairing QR code'})
+    const ended=h.getByRole('heading',{name:'Session ended',exact:true})
+    await target.or(ended).first().waitFor({timeout:45000})
+    if(await ended.isVisible()) {
+      stage=byLink?'session ended before link':'session ended before QR'
+      throw new Error()
+    }
+    console.log(byLink?'Link ready in':'QR ready in',Math.round(performance.now()-started),'ms')
+    if(recover) await verifyRecovery(h,byLink)
     let invite
     if(byLink) {
-      await button(h,'Copy link').tap({timeout:45000})
+      await target.tap()
       invite=await h.evaluate(()=>window.lab.copied)
-    } else invite=await scan(h)
+    } else invite=await scan(target)
     assert(invite?.startsWith(origin+'/remote#join/'))
     step('pairing and pre-approval privacy')
     await g.goto(invite,{waitUntil:'domcontentloaded'})
@@ -217,12 +270,14 @@ async function session(camera,controller,byLink) {
     assert.equal((await state(initiator)).ends,1)
     assert.equal((await state(recipient)).ends,0)
     assert.equal((await state(g)).requests,0)
+    for(const device of [host,guest]) device.reportSignals(false)
     console.log('Disconnect verified: 1 notification, 0 echoes, 0 open peers, 0 live tracks, 0 page errors')
     console.log('PASS',camera,'to',controller,relay?'TURN':'local')
   }catch(error){
     // Keep private URLs and transient codes out of all diagnostics.
     console.log('FAIL during',stage,error.name,'location',error.stack?.match(/mobile-pair\.mjs:(\d+)/)?.[1])
     for (const phone of [host,guest]) {
+      phone?.reportSignals(true)
       if(phone)console.log(await state(phone.page).catch(()=>({closed:true})))
     }
     process.exitCode=1
@@ -274,18 +329,26 @@ async function exercise(h,g,controller,step) {
   step('switching lenses and checking the preview')
   await tap(g,'Flip camera')
   await poll(async()=>(await state(h)).lens).toBe('user')
+  // The new virtual lens resets zoom to 1. Wait for the controller to
+  // receive this state before it draws on the replacement canvas.
+  await expect(g.getByRole('slider',{name:/zoom/i})).toHaveValue('1')
   await motion(g)
   step('drawing on both screens')
   await tap(g,'Draw')
   await tap(g,'Arrow')
   const ink = g.locator('canvas.rc-ink')
+  await expect(button(g,'Arrow')).toHaveAttribute('aria-pressed','true')
+  await expect(ink).toHaveAttribute('data-active','true')
   await ink.evaluate(c=>c.scrollIntoView({block:'center'}))
+  // Use a locator for the start point so WebKit finishes scrolling and
+  // verifies that the actual drawing surface receives the pointer.
+  await ink.hover({position:await ink.evaluate(c=>({x:c.clientWidth*.18,y:c.clientHeight*.29}))})
   const box=await ink.boundingBox()
-  await g.mouse.move(box.x+box.width*.18,box.y+box.height*.29)
   await g.mouse.down()
   await g.mouse.move(box.x+box.width*.65,box.y+box.height*.43,{steps:12})
   await g.mouse.up()
-  for(const p of [g,h]) await expect(p.locator('.rc-ink')).toHaveAttribute('data-marks','1')
+  await expect(g.locator('.rc-ink')).toHaveAttribute('data-marks','1')
+  await expect(h.locator('.rc-ink')).toHaveAttribute('data-marks','1')
   await snapshot(g,controller+' arrow')
   await tap(g,'Clear drawings')
   await expect(h.locator('.rc-ink')).toHaveAttribute('data-marks','0')
@@ -305,7 +368,22 @@ async function exercise(h,g,controller,step) {
   g.off('request',observe)
   await g.locator('.rc-reading summary').tap()
   await snapshot(g,controller+' director')
-  await tap(g,'Close tool')
+  if(director) {
+    step('AI Connect with scripted wallet and read-only tool result')
+    assert.deepEqual(await walletRoles(g),[])
+    await tap(g,'Ask AI director')
+    await expect(g.getByRole('dialog',{name:'Ask AI',exact:true})).toBeVisible({timeout:20000})
+    const log=g.getByRole('log')
+    await expect(log).toContainText(/brightness/i)
+    await expect(log.locator('a[href="#guide/remote"]')).toBeVisible({timeout:10000})
+    await expect(log.getByRole('alert')).toHaveCount(0)
+    assert.deepEqual(await walletRoles(g),['user','tool'])
+    await tap(g,'Back to camera')
+    await expect(g.getByRole('dialog')).toHaveCount(0)
+    await motion(g)
+    console.log('Verified SDK, prompt privacy, guide citation and live preview on return')
+  }
+  if(await button(g,'Close tool').isVisible()) await tap(g,'Close tool')
   step('silent video and playback')
   await tap(g,'Start recording')
   await expect(button(g,'Stop recording')).toBeVisible()
@@ -330,6 +408,6 @@ if(dir) await mkdir(dir,{recursive:true})
 console.log(candidate?'Local client with production TURN':relay?'Published client with production TURN':'Local client with direct connection')
 const server=relay?null:await preview({preview:{port:4195,host:'127.0.0.1',strictPort:true}})
 try {
-  await session('iPhone 13','Pixel 5',false)
-  await session('Pixel 5','iPhone 13',true)
+  await session('iPhone 13','Pixel 5',swapInvites)
+  await session('Pixel 5','iPhone 13',!swapInvites)
 }finally{await server?.close()}

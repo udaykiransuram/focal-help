@@ -1,5 +1,6 @@
 import {devices, expect, test, type Page, type Request} from '@playwright/test'
-import type {WalletChatParams, WalletProvider} from '@tensorpass/aiconnect'
+import {installDirectorWallet, walletRoles} from './director-wallet.ts'
+import {interruptInvitation, verifyRecovery} from './invitation-fault.ts'
 import {readFile} from 'node:fs/promises'
 import jsQR from 'jsqr'
 
@@ -149,6 +150,7 @@ function checkedInvite(text: string) {
 }
 
 async function copy(page: Page, name: 'Copy link' | 'Copy code') {
+  if (name === 'Copy link') await invitationReady(page,button(page,name))
   await button(page, name).click({timeout: relay ? 45_000 : 15_000})
   return page.evaluate(() => {
     const {fixtureDevice} = window as Window & {fixtureDevice?:Device}
@@ -173,9 +175,16 @@ async function brieflyBackground(page: Page) {
   })
 }
 
+// Report an early setup failure immediately instead of timing out on a
+// QR canvas or link that can no longer appear.
+async function invitationReady(page: Page, target: ReturnType<typeof qr>) {
+  await target.or(ended(page)).first().waitFor({timeout:relay ? 45_000 : 15_000})
+  if (await ended(page).isVisible()) throw new Error('Invitation setup ended')
+}
+
 // Read the rendered pixels rather than trusting a link in React state.
 async function scan(page: Page) {
-  await expect(qr(page)).toBeVisible({timeout: relay ? 45_000 : 15_000})
+  await invitationReady(page,qr(page))
   const {width, height, bytes} = await qr(page).evaluate((canvas: HTMLCanvasElement) => {
     const {width, height} = canvas
     const {data} = canvas.getContext('2d')!.getImageData(0, 0, width, height)
@@ -210,49 +219,6 @@ async function save(page: Page, name: string) {
   expect(bytes.length).toBeGreaterThan(100)
   return bytes
 }
-
-// Keep the bundled AI Connect client, tool loop and citations. Replace the
-// wallet provider before the controller opens, and retain only message roles.
-async function installDirectorWallet(guest: Page) {
-  await guest.addInitScript(() => {
-    const invitation = location.hash.split('/').slice(1)
-    const roles: string[] = []
-    const account = {connected:true, providerName:'Test provider', model:'fixture'}
-    const wallet: WalletProvider = {
-      isAIWallet:true,
-      host:'extension',
-      onLink: () => () => {},
-      async request(method, params, emit) {
-        if (method === 'status' || method === 'connect') return account
-        if (method !== 'chat') return {}
-        const {messages, tools} = params as WalletChatParams
-        const payload = JSON.stringify(params)
-        if (invitation.length !== 2 || invitation.some(part => payload.includes(part)) ||
-            /data:|blob:|#(?:remote\/)?join\//i.test(payload)) throw new Error('Non-private director request')
-        const last = messages.at(-1)!
-        roles.push(last.role)
-        emit?.({kind:'start', providerName:account.providerName, model:account.model})
-        if (last.role === 'user') {
-          if (typeof last.content !== 'string' || !/brightness/i.test(last.content) ||
-              /\d{6}/.test(last.content) || !tools?.some(tool => tool.name === 'search_guides')) {
-            throw new Error('Expected a text-only director prompt and guide search')
-          }
-          const call = {id:'director', name:'search_guides', arguments:{query:'remote shutter'}}
-          return {message:{role:'assistant', content:'', toolCalls:[call]}, finishReason:'toolCalls', model:account.model}
-        }
-        const line = String(last.content).split('\n').find(row => row.startsWith('['))
-        const guide = line && JSON.parse(line).find((row: {id:string}) => row.id === 'remote')
-        if (!guide?.summary) throw new Error('Missing remote shutter guide')
-        emit?.({kind:'text', delta:guide.summary})
-        return {message:{role:'assistant', content:guide.summary}, finishReason:'stop', model:account.model}
-      },
-    }
-    Object.assign(window, {aiwallet:wallet, fixtureRoles:roles})
-  })
-}
-
-const walletRoles = (guest: Page) => guest.evaluate(() =>
-  (window as Window & {fixtureRoles?:string[]}).fixtureRoles)
 
 async function startTimer(host: Page, guest: Page) {
   const start = button(guest, 'Start 3s timer')
@@ -410,9 +376,15 @@ for (const scenario of ['decline', 'qr', 'link', 'tools'] as const) {
       const guestSignals = await isolate(guest, baseURL!)
       if (scenario === 'tools') await installDirectorWallet(guest)
       stage = byLink ? 'private link generation and copy' : 'camera startup and QR generation'
+      const inject = (!relay || process.env.FOCAL_TEST_RECOVERY === '1') && (byLink || scenario === 'qr')
+      if (inject) await interruptInvitation(host,byLink)
       await host.goto('/remote')
       await button(host, byLink ? 'Invite by link' : 'Start camera').click()
       const invite = byLink ? checkedInvite(await copy(host, 'Copy link')) : await scan(host)
+      if (inject) {
+        stage = 'verifying invitation recovery'
+        await verifyRecovery(host,byLink)
+      }
       if (byLink) {
         stage = 'sending the invitation with the camera off'
         await brieflyBackground(host)

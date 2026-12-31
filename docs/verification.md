@@ -16,7 +16,7 @@ The [GitHub Actions workflow](../.github/workflows/ci.yml) installs locked depen
 
 ## Release checks performed locally
 
-The camera remote build passed 172 Node tests and 52 Playwright checks across desktop Chrome, emulated iPhone 13 WebKit and emulated Pixel 5 Chrome. Browser checks included all nine walkthroughs, offline reloads, blocked storage, a missing assistant bundle, sign-in cancellation and layouts from 320 to 1487 pixels wide. Automated accessibility checks found no violations across ten states at two widths. Manual accessibility evaluation and physical iPhone testing remain pending.
+The camera remote build passed 183 Node tests and 52 Playwright checks across desktop Chrome, emulated iPhone 13 WebKit and emulated Pixel 5 Chrome. Browser checks included all nine walkthroughs, offline reloads, blocked storage, a missing assistant bundle, sign-in cancellation and layouts from 320 to 1487 pixels wide. Automated accessibility checks found no violations across ten states at two widths. Manual accessibility evaluation and physical iPhone testing remain pending.
 
 ### Camera remote
 
@@ -38,7 +38,11 @@ Use the [two-phone checklist](camera-validation.md#two-phone-acceptance-checks) 
 
 ### Slow connections
 
-Live checks during development encountered intermittent setup timeouts. Initial one-use signaling requests now have a 24-second limit within the existing setup deadline. The controller can retry the invitation read once on a network or server failure. It cannot retry an expired invitation, claim a second answer, or automatically request another relay credential. The browser tests simulate a temporary 503 on the initial read and cancellation of a stalled private invitation. Neither case requires a real outage.
+An interrupted invitation request used to close the camera immediately. The test would keep waiting for a QR code even after the session had ended. Dropping the first request reproduced the cleanup 404 on the previous build. Losing the response after the server saved the offer also prevented the QR or link from appearing.
+
+The camera now checks the offer with its private owner credential after an ambiguous creation failure. A saved, unanswered offer keeps its original expiry. If the offer is missing, Focal tries one fresh invitation with a new room, owner and key. It reuses the camera and existing WebRTC connection. This avoids repeating a single-use write, spending another TURN credential or extending the 42-second setup deadline. Cancellation, expiry and rate limits stop recovery. The controller can still retry a temporary invitation read failure once.
+
+The [invitation tests](../tests/peer-invite.test.mjs) exercise a lost request, a committed but truncated or lost response, a storage failure after the room was claimed, cancellation, expiry, rate limits and persistent failures. The [browser fixture](../e2e/invitation-fault.ts) drops the first QR request before transmission or the first private link response after the server has accepted it. It verifies the camera checks the offer and requests a relay credential only once.
 
 ### Live Director checks
 
@@ -97,7 +101,13 @@ For a deliberate production check, `FOCAL_TURN_TEST=1 node e2e/mobile-pair.mjs` 
 
 The controller ends each session by default. Run again with `FOCAL_CAMERA_ENDS=1` to hang up from the camera in both directions. Each time, only the initiating peer should send an end notification. Both peers must close with no errors or live tracks left behind.
 
-To test a candidate before deployment, set `FOCAL_LOCAL_BUILD=1` alongside `FOCAL_TURN_TEST=1`. Only the test browsers receive the local build. They still use the public pairing API and real relay credentials. The browser profiles share a computer. They cannot verify physical lenses, native permission prompts, separate cellular networks or an optical scan. The cross-browser test sends no AI question.
+The following flags can be combined with either mode.
+
+- `FOCAL_SWAP_INVITES=1` reverses which camera uses the QR code and which uses a private link.
+- `FOCAL_TEST_RECOVERY=1` interrupts the first creation request or reply in the test browser. A missing offer can produce a 404 on both the owner check and cleanup. The test must continue to a working invitation, approved video and clean disconnect.
+- `FOCAL_TEST_DIRECTOR=1` exercises AI Connect with a scripted wallet and verifies a text-only prompt, a cited guide and a return to the live preview. No external model is contacted.
+
+To test a candidate before deployment, set `FOCAL_LOCAL_BUILD=1` alongside `FOCAL_TURN_TEST=1`. Only the test browsers receive the local build. They still use the public pairing API and real relay credentials. The browser profiles share a computer. They cannot verify physical lenses, native permission prompts, separate cellular networks or an optical scan.
 
 ### Local load test
 
