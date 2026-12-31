@@ -8,7 +8,8 @@ export type Packet = {kind:'verify';code:string} | {kind:'live'} | {kind:'state'
   {kind:'command';action:Command} | {kind:'saved';media:'photo'|'video'} |
   {kind:'ink';mark:InkMessage} | {kind:'plan';plan:CapturePlan} | {kind:'tick';progress:Progress} |
   {kind:'available';photo:boolean} |
-  {kind:'end'|'heartbeat'|'busy'|'failed'|'full'|'space'|'cancel'|'cancelled'|'complete'|'studio'}
+  {kind:'studio';shotCheck?:true} | {kind:'check-shot'|'shot-ready';id:number} |
+  {kind:'end'|'heartbeat'|'busy'|'failed'|'full'|'space'|'cancel'|'cancelled'|'complete'}
 
 export function allowedPacket(p:Packet,host:boolean) {
   if(p.kind==='ink' || p.kind==='studio') return true
@@ -29,7 +30,10 @@ export function readPacket(value:unknown): Packet | null {
     case 'plan': return validPlan(p.plan) ? {kind:'plan',plan:p.plan} : null
     case 'tick': return validProgress(p.progress) ? {kind:'tick',progress:p.progress} : null
     case 'available': return typeof p.photo==='boolean' ? {kind:'available',photo:p.photo} : null
-    case 'cancel': case 'cancelled': case 'complete': case 'studio':
+    case 'studio': return p.shotCheck===true ? {kind:'studio',shotCheck:true} : {kind:'studio'}
+    case 'check-shot': case 'shot-ready':
+      return Number.isSafeInteger(p.id) && p.id>0 ? {kind:p.kind,id:p.id} : null
+    case 'cancel': case 'cancelled': case 'complete':
     case 'end': case 'heartbeat': case 'live': case 'busy': case 'failed': case 'full': case 'space':
       return {kind:p.kind}
     case 'verify':

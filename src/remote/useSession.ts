@@ -199,6 +199,12 @@ export function useSession(invite:Invite|null) {
       if(host) peer.current?.send({kind:'failed'})
       return
     }
+    const needsCheck=plan.delay>0 || plan.count>1
+    if(needsCheck && !peer.current.supportsShotCheck()) {
+      warn('Reload Focal on both phones and pair again to use the timer or burst.')
+      if(host) peer.current.send({kind:'failed'})
+      return
+    }
     warn('')
     setMessage('')
     if(!host) {
@@ -223,12 +229,19 @@ export function useSession(invite:Invite|null) {
     busy.current=true
     setRunning(true)
     let ok=false
+    let missedCheck=false
     try {
       ok=await sequence(plan,job.signal,{
         flip:()=>cam.flip(),
         zoom:n=>cam.zoom(n),
         capture:async()=>{
-          if(!peer.current?.connected() || limits()) return false
+          const link=peer.current
+          if(!link?.connected() || limits()) return false
+          if(needsCheck && !await link.confirmShot(job.signal)) {
+            missedCheck=true
+            return false
+          }
+          if(job.signal.aborted || document.hidden || link!==peer.current || !link.connected()) return false
           lastPhoto.current=performance.now()
           return cam.capture(job.signal)
         },
@@ -245,6 +258,7 @@ export function useSession(invite:Invite|null) {
     setRunning(false)
     busy.current=false
     if(result==='cancelled') setMessage('Timer cancelled.')
+    else if(missedCheck) warn('Capture stopped. The controller didn’t respond in time.')
     else if(result==='failed') warn('Couldn’t complete that action. Check the camera and available space.')
     else setMessage(plan.count>1 ? plan.count+' photos ready to save.' : plan.count?'Photo ready to save.':'Camera adjusted.')
     if(!peer.current?.send({kind:result})) end('The connection was lost.')

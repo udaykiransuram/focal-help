@@ -190,6 +190,19 @@ test('only bounded countdown and availability messages reach the controller', ()
   assert.equal(encode({kind:'ink', mark:{action:'photo'}}), null)
 })
 
+test('shutter checks carry only a positive integer and never reach the camera command handler', () => {
+  for (const kind of ['check-shot','shot-ready']) {
+    for (const id of [0,-1,null,'1',1.5,Number.MAX_SAFE_INTEGER+1]) {
+      assert.equal(encode({kind,id}),null)
+    }
+    const packet=encode({kind,id:1,action:'photo'})
+    assert.deepEqual(packet,{kind,id:1})
+    for (const host of [true,false]) assert.equal(allowedPacket(packet,host),false)
+  }
+  assert.deepEqual(encode({kind:'studio',shotCheck:'yes'}),{kind:'studio'})
+  assert.deepEqual(encode({kind:'studio',shotCheck:true}),{kind:'studio',shotCheck:true})
+})
+
 test('the camera accepts commands, the controller accepts outcomes, and both accept drawing', () => {
   const kinds = (...names) => names.map(kind => ({kind}))
   const groups = [

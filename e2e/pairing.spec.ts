@@ -230,6 +230,62 @@ async function startTimer(host: Page, guest: Page) {
   }
 }
 
+async function loseController(host: Page, guest: Page, stage: (name:string) => void) {
+  stage('starting a remote timer before losing controller messages')
+  // The synthetic camera encodes stills through canvas. Catch even a shot
+  // that was started but then discarded before it could reach the album.
+  const shutter = await host.evaluateHandle(() => {
+    const count = {shots:0}
+    const encode = HTMLCanvasElement.prototype.toBlob
+    HTMLCanvasElement.prototype.toBlob = function (...args) {
+      if (args[1] === 'image/jpeg') count.shots++
+      encode.apply(this, args)
+    }
+    return count
+  })
+  const loss = await guest.evaluateHandle(() => {
+    const status = {silent:false, dropped:0, lastSent:0}
+    const send = RTCDataChannel.prototype.send
+    RTCDataChannel.prototype.send = function (this: RTCDataChannel, packet:unknown) {
+      if (this.label === 'focal-remote-v1') {
+        if (status.silent) {
+          if (this.readyState === 'open') status.dropped++
+          return
+        }
+        // The first tick proves that the camera has accepted the plan.
+        // Keep ICE, video and inbound messages flowing throughout the fault.
+        if (typeof packet === 'string' && JSON.parse(packet).kind === 'plan') {
+          this.addEventListener('message', ({data}) => {
+            if (typeof data === 'string' && JSON.parse(data).kind === 'tick') status.silent = true
+          }, {capture:true})
+        }
+        status.lastSent = performance.now()
+      }
+      Reflect.apply(send, this, [packet])
+    }
+    return status
+  })
+  await startTimer(host, guest)
+  expect(await loss.evaluate(s => s.silent)).toBe(true)
+  expect(await state(guest)).toMatchObject({open:1})
+  expect(await state(host)).toMatchObject({open:1, live:1, sending:true})
+
+  stage('preventing an unattended photo after the controller goes silent')
+  await host.waitForTimeout(3_200)
+  expect(await shutter.evaluate(s => s.shots)).toBe(0)
+  await expect(photos(host)).toHaveCount(0)
+
+  stage('releasing the camera and both peers within 12 seconds of the last controller packet')
+  const elapsed = () => loss.evaluate(s => performance.now() - s.lastSent)
+  await expect.poll(() => Promise.all([state(host), state(guest)]), {
+    timeout:Math.max(1, 12_000 - await elapsed()), intervals:[100, 200],
+  }).toMatchObject([{live:0, open:0}, {open:0}])
+  expect(await elapsed()).toBeLessThanOrEqual(12_000)
+  expect(await loss.evaluate(s => s.dropped)).toBeGreaterThan(0)
+  expect(await shutter.evaluate(s => s.shots)).toBe(0)
+  await expect(photos(host)).toHaveCount(0)
+}
+
 async function exerciseTools(host: Page, guest: Page, stage: (name:string) => void) {
   stage('staying connected after tapping a navigation link')
   await guest.getByRole('link', {name:'Help Center',exact:true}).tap()
@@ -356,10 +412,13 @@ async function exerciseTools(host: Page, guest: Page, stage: (name:string) => vo
   await expect(photos(host)).toHaveCount(3)
 }
 
-for (const scenario of ['decline', 'qr', 'link', 'tools'] as const) {
+for (const scenario of ['decline', 'qr', 'link', 'tools', 'silent'] as const) {
+  if (relay && scenario === 'silent') continue
   const byLink = scenario === 'link'
   const approve = scenario !== 'decline'
-  const title = scenario === 'tools' ? 'Timer, reviewed burst command, consented original transfer, shared drawing and local director'
+  const hasAlbum = approve && scenario !== 'silent'
+  const title = scenario === 'silent' ? 'Silent controller loss during a remote timer prevents capture and closes the camera within 12 seconds'
+    : scenario === 'tools' ? 'Timer, reviewed burst command, consented original transfer, shared drawing and local director'
     : byLink ? 'Invite by link, switch apps before approval, then open camera, use live controls and disconnect'
     : approve ? 'QR handshake, live mobile preview, zoom, lens switch, photo, video and teardown'
     : 'declining a controller never sends any camera track'
@@ -464,7 +523,9 @@ for (const scenario of ['decline', 'qr', 'link', 'tools'] as const) {
         await summary.tap()
         expect(await state(guest)).toMatchObject({requests:0, overflow:0})
       }
-      if (scenario === 'tools') {
+      if (scenario === 'silent') {
+        await loseController(host, guest, name => {stage = name})
+      } else if (scenario === 'tools') {
         await exerciseTools(host, guest, name => {stage = name})
       } else if (approve) {
         await button(guest, 'Composition grid').tap()
@@ -505,7 +566,7 @@ for (const scenario of ['decline', 'qr', 'link', 'tools'] as const) {
         await button(guest, 'End session').tap()
       }
       stage = 'teardown and album'
-      if (approve) {
+      if (hasAlbum) {
         await expect(ended(host)).toBeVisible()
         await host.getByRole('link',{name:'Help Center',exact:true}).last().click()
         await button(host,'Stay and save').click()
@@ -518,7 +579,7 @@ for (const scenario of ['decline', 'qr', 'link', 'tools'] as const) {
         await expect.poll(() => state(page)).toMatchObject({live:0, open:0})
         expect((await page.pageErrors()).map(e => e.name)).toEqual([])
       }
-      if (approve) {
+      if (hasAlbum) {
         await host.getByRole('link',{name:'Help Center',exact:true}).last().click()
         await button(host,'Clear and leave').click()
         await expect(host.getByRole('combobox',{name:'Search help articles'})).toBeVisible()

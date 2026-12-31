@@ -38,7 +38,7 @@ Use current browsers with WebRTC and internet access. The two phones can be in d
 
 | Control | Try it while connected |
 | --- | --- |
-| **Timer** | Set a delay of 3, 5 or 10 seconds, or choose **Off**. Take one to five photos. Both phones show the countdown and either can tap **Cancel timer**. |
+| **Timer** | Set a delay of 3, 5 or 10 seconds, or choose **Off**. Take one to five photos. Either phone can cancel. Before each timed or burst shot, the camera automatically checks that the controller is still responding. If that check takes 1.5 seconds or longer, the sequence stops. |
 | **Draw** | Mark the preview with a pen, arrow or circle from either phone. Undo a mark or clear the drawing. Marks disappear after about 30 seconds and stay out of the photo. |
 | **Director** | Choose a scene such as **Product** and tap **Analyze frame**. Your browser checks brightness, contrast, near-white pixels and areas of strong detail locally. **Ask AI director** sends the scene and numbers as text through TensorPass AI Connect for advice. |
 | **Command** | Type “Take 3 photos in 5 seconds”, “Flip” or “Zoom to 2x” on a supported camera. The browser interprets supported English commands locally. Choose **Review command**, check the proposed actions, then tap **Run command** to execute them. |

@@ -50,6 +50,9 @@ export class Peer {
   private expiry?:number
   private pulse?:number
   private lastSeen = 0
+  private shotCheck = false
+  private shotId = 0
+  private pendingShot?: {id:number, finish:(ready:boolean)=>void}
   private incoming?:MediaStreamTrack
   private relays = false
 
@@ -101,7 +104,7 @@ export class Peer {
       if(this.finished) return
       const p=readPacket(data)
       if(!p) return
-      this.lastSeen=Date.now()
+      this.lastSeen=performance.now()
       // The sender has already begun shutting down. Echoing this message
       // can raise an asynchronous send error in WebKit even while open.
       if(p.kind==='end') return this.finish('The other device ended the session.',false)
@@ -117,16 +120,29 @@ export class Peer {
         }
         return
       }
-      if(!this.allowed || !allowedPacket(p,this.host)) return
+      if(!this.allowed) return
+      if(p.kind==='studio') this.shotCheck=p.shotCheck===true
+      if(p.kind==='check-shot') {
+        if(!this.host && this.connected() && !globalThis.document?.hidden)
+          this.send({kind:'shot-ready',id:p.id})
+        return
+      }
+      if(p.kind==='shot-ready') {
+        if(this.host && this.pendingShot?.id===p.id) this.pendingShot.finish(true)
+        return
+      }
+      if(!allowedPacket(p,this.host)) return
       this.events.receive(p)
     }
     channel.onopen=()=>{
       if(this.finished) return
-      this.lastSeen=Date.now()
+      this.lastSeen=performance.now()
       this.pulse=window.setInterval(()=>{
-        if(this.allowed && Date.now()-this.lastSeen>15_000) this.finish(this.connectionError())
+        // Older clients send a heartbeat only every 3.5 seconds.
+        const grace=this.shotCheck ? 8000 : 15_000
+        if(this.allowed && performance.now()-this.lastSeen>=grace) this.finish(this.connectionError())
         else this.send({kind:'heartbeat'})
-      },3500)
+      },1000)
       if(!this.host) return
       this.forget()
       this.checkCode=String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6,'0')
@@ -261,11 +277,11 @@ export class Peer {
 
   private activate() {
     this.allowed=true
-    this.lastSeen=Date.now()
+    this.lastSeen=performance.now()
     this.deadline(30*60_000,'The 30-minute session has ended.')
     this.events.live()
     if(this.finished) return
-    this.send({kind:'studio'})
+    this.send({kind:'studio',shotCheck:true})
     if(this.host) {
       try { this.originals=this.conn.createDataChannel('focal-original-v1',{ordered:true}) }
       catch { /* Keep the live session usable even without the optional file channel. */ }
@@ -297,6 +313,30 @@ export class Peer {
       ['connected','completed'].includes(this.conn.iceConnectionState)
   }
 
+  supportsShotCheck() {return this.shotCheck}
+
+  // SCTP can keep accepting writes for seconds after the controller vanishes.
+  // Require a new round trip per exposure. Never replay or queue a missed shot.
+  async confirmShot(signal:AbortSignal):Promise<boolean> {
+    if(!this.host || !this.shotCheck || !this.connected() || signal.aborted || this.pendingShot) return false
+    const id=++this.shotId
+    const deadline=performance.now()+1500
+    return new Promise(resolve=>{
+      const cancel=()=>finish(false)
+      const timer=setTimeout(cancel,1500)
+      const finish=(ready:boolean)=>{
+        if(this.pendingShot?.id!==id) return
+        this.pendingShot=undefined
+        clearTimeout(timer)
+        signal.removeEventListener('abort',cancel)
+        resolve(ready && performance.now()<deadline && this.connected() && !signal.aborted)
+      }
+      this.pendingShot={id,finish}
+      signal.addEventListener('abort',cancel,{once:true})
+      if(!this.send({kind:'check-shot',id})) cancel()
+    })
+  }
+
   send(packet:Packet) {
     const c=this.channel
     if(this.finished||c?.readyState!=='open'||c.bufferedAmount>16384) return false
@@ -321,6 +361,7 @@ export class Peer {
     if(notify) this.send({kind:'end'})
     this.finished=true
     this.allowed=false
+    this.pendingShot?.finish(false)
     this.abort.abort()
     clearInterval(this.pulse)
     clearTimeout(this.expiry)
