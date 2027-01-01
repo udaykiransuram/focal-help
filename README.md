@@ -34,6 +34,14 @@ Use current browsers with WebRTC and internet access. The two phones can be in d
 4. Keep both pages visible. Use **Photo** or record a silent clip. Video, zoom and lens switching depend on hardware and browser support. Clips are limited to 60 seconds and 32 MB.
 5. Stop recording before tapping **End session**. Save the files you want on each phone before leaving or reloading. Hiding either live page ends the session, as does the 30-minute limit.
 
+### Use the full-screen viewfinder
+
+Tap the expand icon on either preview. Turn the phone sideways to move the shutter to the right. **Fill** crops the preview to cover your display. **Fit** shows the entire frame. Each phone chooses its own view and both save the same framing. If the browser keeps its toolbar visible, the controls still fill the available space.
+
+Pinch, tap a zoom preset or drag the slider to change the camera zoom for both phones. Tap the subject to focus. **Torch** switches the continuous light on or off. **Exposure** opens a brightness adjustment with a reset button. These controls depend on the active lens and browser. Switching cameras may change which controls appear.
+
+Use **Timer** for a burst or **Draw** to mark the preview. Tap the collapse icon or press Escape to return to the album and other tools while staying connected. **End** disconnects both phones.
+
 ### Direct the shot
 
 | Control | Try it while connected |

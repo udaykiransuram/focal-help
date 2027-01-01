@@ -25,7 +25,7 @@ function Choices({label,values,value,onChange,seconds=false}:{
   </div>
 }
 
-function TimerSettings({run}:{run:Execute}) {
+export function TimerSettings({run}:{run:Execute}) {
   const [delay,setDelay]=useState(3)
   const [count,setCount]=useState(1)
   return <>

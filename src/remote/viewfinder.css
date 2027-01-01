@@ -1,0 +1,174 @@
+/* The live video, focus plane, composition grid and drawing surface share
+   the same uncropped frame in both modes. Only the controls move. */
+.rc-live .rc-overlay { gap:6px; z-index:8 }
+.rc-overlay .rc-badge { margin-right:auto; font-variant-numeric:tabular-nums }
+.rc-overlay button { justify-content:center; width:44px; height:44px }
+.rc-live .rc-expand { padding:8px 13px; width:auto; min-width:44px; gap:7px }
+.rc-expand svg { width:19px; height:19px }
+.rc-gestures { position:absolute; inset:0; z-index:1; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none }
+.rc-gestures[data-focus=true] { cursor:crosshair }
+.rc-gestures:focus-visible { outline:2px solid #ffd068; outline-offset:-4px }
+.rc-focus-ring {
+  position:absolute; width:56px; height:56px; border:2px solid #ffda64; border-radius:12px; pointer-events:none;
+  box-shadow:0 1px 4px #0006, inset 0 1px 4px #0005; transform:translate(-50%,-50%)
+}
+@media(prefers-reduced-motion:no-preference) {
+  .rc-focus-ring { animation:rc-lock .24s ease-out }
+  @keyframes rc-lock { from { transform:translate(-50%,-50%) scale(1.4) } }
+}
+.rc-adjust { display:flex; align-items:center; gap:8px }
+.rc-adjust:empty { display:none }
+.rc-adjust button { min-width:0; font-size:14px; justify-content:center; padding:6px 12px; border-radius:24px }
+.rc-adjust svg { width:19px; height:19px }
+.rc-rail .rc-adjust { gap:5px; margin-bottom:4px }
+.rc-rail .rc-adjust button { flex:1; background:var(--tile) }
+.rc-rail .rc-adjust [aria-pressed=true] { background:var(--ink); color:var(--paper) }
+.rc-zoom button { width:44px; justify-content:center; border-radius:50% }
+.rc-zoom input { width:0 }
+.rc-buttons button[aria-label="Stop recording"] svg { color:#be3108 }
+html.rc-immersive,html.rc-immersive body { overflow:hidden; overscroll-behavior:none }
+.rc.rc-live .rc-screen.rc-expanded {
+  --edge:clamp(10px,2.4vmin,24px);
+  --top:max(var(--edge),env(safe-area-inset-top));
+  --bottom:max(var(--edge),env(safe-area-inset-bottom));
+  --left:max(var(--edge),env(safe-area-inset-left));
+  --right:max(var(--edge),env(safe-area-inset-right));
+  --glass:rgba(20,20,21,.83);
+  --gold:#ffda69;
+  position:fixed; inset:0; height:100%; height:100dvh; width:100%; max-width:none; max-height:none;
+  margin:0; padding:0; z-index:1000; background:#070708; border:0; border-radius:0;
+  color:white; overflow:clip; overscroll-behavior:none; color-scheme:dark; -webkit-user-select:none; user-select:none
+}
+.rc-expanded::backdrop { background:black }
+.rc-screen.rc-expanded :is(video,.rc-gestures,.rc-grid,.rc-frame,.rc-ink) {
+  transform:scale(var(--rc-fill,1)); transform-origin:center
+}
+.rc-expanded .rc-gestures { overflow:hidden }
+.rc-expanded::before {
+  content:""; position:absolute; inset:0; pointer-events:none; z-index:1;
+  background:linear-gradient(#0009,transparent 21%,transparent 70%,#0009)
+}
+.rc-expanded :is(button,input):focus-visible { outline:3px solid var(--gold); outline-offset:1px }
+.rc-expanded .rc-overlay {
+  top:var(--top); left:var(--left); right:var(--right); gap:8px
+}
+.rc-expanded .rc-overlay button,.rc-expanded .rc-badge { background:var(--glass); backdrop-filter:blur(15px) }
+.rc-expanded .rc-overlay .rc-leave-live {
+  width:auto; padding:0 17px; background:#b52624; font-weight:670
+}
+.rc-expanded .rc-overlay [aria-pressed=true],.rc-expanded .rc-adjust [aria-pressed=true] {
+  background:var(--gold); color:#181615
+}
+.rc-expanded .rc-overlay .rc-expand { padding:8px }
+.rc-expanded .rc-badge { min-height:36px; gap:7px; white-space:nowrap }
+.rc-expanded .rc-badge:has(.recording) { color:white; background:#970f1b }
+.rc-expanded .rc-badge .recording { background:white }
+.rc-expanded .rc-controls { display:contents }
+.rc-expanded .rc-adjust,.rc-expanded .rc-buttons,.rc-expanded .rc-scale,
+.rc-expanded .rc-notice,.rc-expanded .rc-timer-sheet {
+  position:absolute; left:var(--left); right:var(--right); margin:auto; z-index:4
+}
+.rc-expanded .rc-adjust {
+  top:calc(var(--top) + 55px); justify-content:center; gap:2px;
+  width:max-content; max-width:calc(100% - var(--left) - var(--right));
+  background:var(--glass); backdrop-filter:blur(14px); padding:4px; border-radius:20px;
+}
+.rc-expanded .rc-adjust button {
+  min-width:0; font-size:12px; line-height:1.15; flex-direction:column;
+  gap:5px; border-radius:16px; min-height:56px; padding:6px clamp(10px,3.2vw,20px)
+}
+.rc-expanded .rc-adjust button svg { width:21px; height:21px }
+.rc-expanded .rc-notice,.rc-expanded [role=alert].rc-notice {
+  top:calc(var(--top) + 131px); max-width:min(calc(100% - 38px),370px); width:fit-content;
+  text-align:center; padding:7px 13px; background:var(--glass); color:white;
+  pointer-events:none; border-radius:16px; font-size:13px; font-weight:530
+}
+.rc-expanded [role=alert].rc-notice { background:#822813; z-index:7 }
+.rc-expanded .rc-buttons {
+  width:min(100% - var(--left) - var(--right),343px); bottom:var(--bottom);
+  background:var(--glass); border-radius:46px; backdrop-filter:blur(14px); padding:10px 16px;
+  align-items:center; box-shadow:inset 0 0 0 1px #ffffff17
+}
+.rc.rc-live .rc-expanded .rc-buttons button {
+  justify-content:center; align-items:center; color:white; gap:4px; font-size:12px;
+  min-width:0; padding:0; line-height:1.2
+}
+.rc.rc-live .rc-expanded .rc-buttons button>svg {
+  width:40px; height:40px; margin:0; border-radius:50%; padding:7px; background:transparent
+}
+.rc-expanded .rc-buttons button[aria-label="Stop recording"]>svg { color:#ff735d }
+.rc-expanded .rc-buttons .rc-take { font-size:0 !important; gap:0 !important; min-height:68px }
+.rc-expanded .rc-take span {
+  background:white; color:#181514; outline:2px solid white; outline-offset:3px; width:56px; height:56px
+}
+.rc-expanded .rc-take svg { width:26px; height:26px }
+.rc-expanded .rc-take:enabled:active span { background:var(--gold); transform:scale(.92) }
+.rc-expanded .rc-scale {
+  bottom:calc(var(--bottom) + 98px); display:grid; gap:6px; max-width:329px; width:calc(100% - 32px);
+  justify-items:center; pointer-events:none
+}
+.rc-expanded .rc-presets,.rc-expanded .rc-zoom {
+  display:flex; align-items:center; justify-content:center; background:var(--glass); backdrop-filter:blur(14px);
+  border-radius:30px; font-size:14px; pointer-events:auto; padding:3px 5px; gap:4px
+}
+.rc-expanded .rc-presets button {
+  min-width:44px; padding:0 7px; border-radius:23px; justify-content:center; font-variant-numeric:tabular-nums
+}
+.rc-presets [aria-pressed=true] { background:var(--gold); color:#191512 }
+.rc-expanded .rc-zoom { padding:0 13px 0 4px; width:100%; gap:6px }
+.rc-expanded .rc-zoom span { color:var(--gold); white-space:nowrap; background:transparent }
+.rc-expanded .rc-zoom input { accent-color:var(--gold); height:44px }
+.rc-expanded .rc-exposure { padding-right:2px }
+.rc-expanded .rc-ink-tools { bottom:calc(var(--bottom) + 103px) }
+.rc-expanded .rc-timer-sheet {
+  bottom:calc(var(--bottom) + 102px); max-height:calc(100% - var(--top) - var(--bottom) - 160px); max-width:385px;
+  overflow:auto; overscroll-behavior:contain; border-radius:22px; z-index:7; color:var(--ink);
+  background:var(--paper); padding:10px 18px 18px; border:0; box-shadow:0 8px 44px #0006
+}
+.rc-expanded .rc-timer-sheet p { font-size:14px }
+.rc-expanded .rc-timer-sheet button:focus-visible { outline-color:var(--accent) }
+.rc-expanded .rc-countdown { inset:calc(var(--top) + 50px) 0 0 }
+@media (max-width:390px) {
+  .rc-live .rc-overlay { gap:4px; left:6px; right:6px }
+  .rc-live .rc-overlay .rc-badge { padding-inline:8px; font-size:12px; gap:5px }
+  .rc-live .rc-expand { padding:8px }
+  .rc-expanded .rc-adjust button { font-size:11px; padding-inline:9px }
+  .rc-expanded .rc-overlay .rc-leave-live { padding-inline:11px }
+  .rc-expanded .rc-badge:has(.recording) { font-size:0; gap:2px; padding-inline:6px }
+  .rc-expanded .rc-badge:has(.recording)>span { font-size:12px }
+}
+@media (orientation:portrait) and (max-width:600px) and (max-height:610px) {
+  .rc-expanded .rc-adjust button { flex-direction:row; padding-inline:11px }
+  .rc-expanded .rc-adjust button svg { display:none }
+  .rc-expanded .rc-adjust button { min-height:44px }
+  .rc-expanded .rc-notice { top:calc(var(--top) + 110px) }
+}
+@media (orientation:landscape) and (min-width:481px) {
+  .rc-expanded .rc-overlay { right:calc(var(--right) + 94px) }
+  .rc-expanded .rc-adjust {
+    flex-direction:column; top:calc(var(--top) + 53px); bottom:var(--bottom); height:fit-content;
+    right:auto; width:80px; gap:1px
+  }
+  .rc-expanded .rc-adjust button { width:100%; padding:4px; min-height:clamp(46px,13dvh,60px) }
+  .rc-expanded .rc-buttons {
+    width:84px; grid-template-columns:1fr; top:var(--top); left:auto;
+    height:fit-content; padding:18px 8px; gap:clamp(12px,4dvh,30px)
+  }
+  .rc-expanded .rc-scale,.rc-expanded .rc-ink-tools {
+    bottom:var(--bottom); max-width:calc(100% - var(--left) - var(--right) - 196px); width:336px
+  }
+  .rc-expanded .rc-ink-tools { width:288px }
+  .rc-expanded .rc-notice,.rc-expanded [role=alert].rc-notice {
+    top:calc(var(--top) + 54px); max-width:calc(100% - var(--left) - var(--right) - 196px)
+  }
+  .rc-expanded .rc-timer-sheet { bottom:var(--bottom); max-height:calc(100% - var(--top) - var(--bottom) - 55px) }
+}
+@media (orientation:landscape) and (max-height:355px) {
+  .rc-expanded .rc-adjust button { min-height:44px; font-size:11px; gap:2px }
+  .rc-expanded .rc-buttons { gap:8px; padding-block:10px }
+  .rc-expanded .rc-zoom input { height:36px }
+  .rc-expanded .rc-scale { gap:2px }
+}
+@media (hover:hover) {
+  .rc-expanded button:enabled:hover { box-shadow:inset 0 0 0 2px #ffffffb0 }
+}

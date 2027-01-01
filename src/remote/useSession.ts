@@ -4,6 +4,7 @@ import {Peer} from './peer.ts'
 import type {Connection} from './quality.ts'
 import type {Invite} from './signal.ts'
 import type {Command, Packet} from './protocol.ts'
+import type {Adjustment} from './adjustments.ts'
 import type {CapturePlan} from './commands.ts'
 import type {InkMessage} from './ink.ts'
 import {sequence,supported,type Progress} from './sequence.ts'
@@ -11,6 +12,22 @@ import {PhotoTransfer,type TransferState} from './transfer.ts'
 
 type Phase = 'idle'|'starting'|'scan'|'confirm'|'live'|'ended'
 const startNotice = 'Couldn’t start pairing. Use a current browser with camera and WebRTC support.'
+const recoverNotice = 'Wait for the connection to recover, then try again.'
+const busyNotice = 'The camera is busy. Try again in a moment.'
+
+// An ordered data channel can still accept writes while ICE is disconnected.
+// Only local safety controls may operate without the other phone.
+export function commandPolicy(action:Command, status:{
+  host:boolean, fromPeer:boolean, connected:boolean, busy:boolean, switching:boolean
+}) {
+  const lightOff=typeof action==='object' && 'torch' in action && !action.torch
+  const safety=status.host && !status.fromPeer && (action==='stop' || lightOff)
+  if(!status.connected && !safety) return 'wait'
+  if(!status.host) return 'send'
+  if(!status.busy || action==='stop') return 'apply'
+  if(typeof action==='object' && !status.switching && (!('torch' in action) || lightOff)) return 'queue'
+  return 'busy'
+}
 
 export function useSession(invite:Invite|null) {
   const host=!invite
@@ -21,6 +38,7 @@ export function useSession(invite:Invite|null) {
   const [connection,setConnection]=useState<Connection>()
   const [qr,setQR]=useState<{url:string;expiresAt:number}|null>(null)
   const [info,setInfo]=useState<CameraInfo>()
+  const [zoomIntent,setZoomIntent]=useState<number>()
   const [code,setCode]=useState('')
   const [failure,warn]=useState('')
   const [message,setMessage]=useState('')
@@ -38,7 +56,8 @@ export function useSession(invite:Invite|null) {
   const photos=useRef<Shot[]>([])
   const live=useRef(false)
   const busy=useRef(false)
-  const pendingZoom=useRef<number|null>(null)
+  const adjustments=useRef(new Map<string,Adjustment>())
+  const switching=useRef(false)
   const lastPhoto=useRef(-Infinity)
   const [studio,setStudio]=useState(false)
   const [countdown,tick]=useState<Progress>()
@@ -58,6 +77,18 @@ export function useSession(invite:Invite|null) {
   const [received,setReceived]=useState<Shot>()
   const shareable=useRef(new Set<Shot>())
   const sending=useRef<Shot|undefined>(undefined)
+
+  // A preset and a pinch may occur within one network round trip. Both use
+  // the same requested zoom until the camera replies or the request expires.
+  useEffect(()=>{
+    if(zoomIntent===undefined) return
+    if(!info || phase!=='live' || failure || Math.abs(zoomIntent-info.zoom)<.00001) {
+      setZoomIntent(undefined)
+      return
+    }
+    const timer=setTimeout(()=>setZoomIntent(undefined),1500)
+    return ()=>clearTimeout(timer)
+  },[zoomIntent,info?.zoom,phase,failure])
 
   function latest() {
     return photos.current.find(shot=>shareable.current.has(shot))
@@ -103,7 +134,8 @@ export function useSession(invite:Invite|null) {
     active.current=false
     live.current=false
     busy.current=false
-    pendingZoom.current=null
+    adjustments.current.clear()
+    switching.current=false
     lastPhoto.current=-Infinity
     peer.current?.close()
     peer.current=null
@@ -195,7 +227,7 @@ export function useSession(invite:Invite|null) {
   async function execute(plan:CapturePlan) {
     if(!live.current || document.hidden) return
     if(!peer.current?.connected()) {
-      warn('Wait for the connection to recover, then try again.')
+      warn(recoverNotice)
       if(host) peer.current?.send({kind:'failed'})
       return
     }
@@ -216,7 +248,7 @@ export function useSession(invite:Invite|null) {
     const info=state.current
     if(!cam || !info || busy.current || (plan.count && performance.now()-lastPhoto.current<500)) {
       peer.current?.send({kind:'busy'})
-      warn('The camera is busy. Try again in a moment.')
+      warn(busyNotice)
       return
     }
     if(!supported(plan,info) || (plan.count && (limits() || photos.current.length+plan.count>12))) {
@@ -264,11 +296,30 @@ export function useSession(invite:Invite|null) {
     if(!peer.current?.send({kind:result})) end('The connection was lost.')
   }
 
-  async function command(action:Command) {
-    if(!live.current || run.current) return
-    warn('')
-    setMessage('')
-    if(!host) {
+  async function command(action:Command, origin:'local'|'remote'|'queued'='local') {
+    if(!live.current || run.current || document.hidden) return
+    const policy=commandPolicy(action,{
+      host,fromPeer:origin==='remote',connected:!!peer.current?.connected(),switching:switching.current,
+      busy:busy.current || (action==='photo' && performance.now()-lastPhoto.current<500),
+    })
+    if(policy==='wait') {
+      setZoomIntent(undefined)
+      setMessage('')
+      warn(recoverNotice)
+      return
+    }
+    if(policy==='busy') {
+      if(origin==='remote') peer.current?.send({kind:'busy'})
+      else {setMessage('');warn(busyNotice)}
+      return
+    }
+    if(typeof action==='object' && 'zoom' in action) setZoomIntent(action.zoom)
+    if(action==='flip') setZoomIntent(undefined)
+    if(origin!=='queued') {
+      warn('')
+      setMessage('')
+    }
+    if(policy==='send') {
       if(!peer.current?.send({kind:'command',action})) end('The camera is no longer connected.')
       return
     }
@@ -279,21 +330,19 @@ export function useSession(invite:Invite|null) {
       cam.stopRecording()
       return
     }
-    if(busy.current) {
-      // Dragging a slider can outpace applyConstraints. Keep the last position
-      // only. Never queue a shutter or record action to fire unexpectedly.
-      if(typeof action==='object') pendingZoom.current=action.zoom
-      else peer.current?.send({kind:'busy'})
+    if(policy==='queue' && typeof action==='object') {
+      adjustments.current.set(Object.keys(action)[0],action)
       return
     }
     if((action==='photo'||action==='record') && limits()) return
-    if(action==='photo') {
-      if(performance.now()-lastPhoto.current<500) return
-      lastPhoto.current=performance.now()
-    }
+    if(action==='photo') lastPhoto.current=performance.now()
     busy.current=true
+    switching.current=action==='flip'
     try {
-      const ok=typeof action==='object'?await cam.zoom(action.zoom)
+      const ok=typeof action==='object'?('zoom' in action ? await cam.zoom(action.zoom)
+        : 'torch' in action ? await cam.torch(action.torch)
+        : 'exposure' in action ? await cam.exposure(action.exposure)
+        : await cam.focus(action.focus.x,action.focus.y))
         :action==='photo'?await cam.capture()
         :action==='record'?cam.record()
         :await cam.flip()
@@ -306,9 +355,13 @@ export function useSession(invite:Invite|null) {
     } finally {
       if(camera.current===cam) {
         busy.current=false
-        const zoom=pendingZoom.current
-        pendingZoom.current=null
-        if(zoom!==null && live.current) void command({zoom})
+        switching.current=false
+        const next=adjustments.current.entries().next()
+        if(!next.done && live.current) {
+          const [key,value]=next.value
+          adjustments.current.delete(key)
+          void command(value,'queued')
+        }
       }
     }
   }
@@ -326,9 +379,9 @@ export function useSession(invite:Invite|null) {
       if(p.kind==='cancelled') setMessage('Timer cancelled.')
       if(p.kind==='complete') setMessage(m=>m || 'Camera adjusted.')
     }
-    if(p.kind==='command') {void command(p.action);return}
+    if(p.kind==='command') {void command(p.action,'remote');return}
     if(p.kind==='state') sync(p.info)
-    if(p.kind==='busy') warn('The camera is busy. Try again in a moment.')
+    if(p.kind==='busy') warn(busyNotice)
     if(p.kind==='failed') warn('That action didn’t work. Check the camera phone and retry.')
     if(p.kind==='saved') setMessage(p.media==='photo'?'Photo captured on the camera phone.':'Video captured on the camera phone.')
     if(p.kind==='full'||p.kind==='space') setFull(p.kind==='full')
@@ -404,7 +457,13 @@ export function useSession(invite:Invite|null) {
           void play()
         },
         receive, ended:end, transfer:attachTransfer,
-        interrupted:()=>{if(session===generation.current) run.current?.abort()},
+        interrupted:()=>{
+          if(session!==generation.current) return
+          run.current?.abort()
+          setZoomIntent(undefined)
+          // The only torch request ever queued is off. Keep that safety action.
+          for(const key of adjustments.current.keys()) if(key!=='torch') adjustments.current.delete(key)
+        },
       })
       peer.current=link
       await link.start()
@@ -437,7 +496,7 @@ export function useSession(invite:Invite|null) {
       }
     }
   }
-  return {phase,byLink,approving,relay,connection,qr,code,info,failure,message,album,full,video,host,playBlocked,play,start,command,approve,end,remove,
+  return {phase,byLink,approving,relay,connection,qr,code,info,zoomIntent,failure,message,album,full,video,host,playBlocked,play,start,command,approve,end,remove,
     studio,countdown,running,execute,cancel,subscribe,sendInk,delivery,available,requested,received,offer,
     canOffer:(shot:Shot)=>shareable.current.has(shot),request:()=>transfer.current?.request(),
     accept:()=>transfer.current?.accept(),decline:()=>transfer.current?.decline(),cancelTransfer:()=>transfer.current?.cancel()}

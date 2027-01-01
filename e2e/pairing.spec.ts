@@ -104,6 +104,38 @@ async function isolate(page: Page, baseURL: string, allowCamera = false) {
   return signals
 }
 
+// Use the mobile lab's rear lens only for this local check. Replace the
+// basic color-bar camera after navigation and before requesting a stream.
+async function installLensLab(host: Page) {
+  const {installCamera} = await import(new URL('./virtual-camera.mjs', import.meta.url).href)
+  const image = 'data:image/jpeg;base64,' + (await readFile(new URL('../public/focal.jpg', import.meta.url))).toString('base64')
+  await host.evaluate('void (' + installCamera.toString() + ')(' + JSON.stringify(image) + ',"camera")')
+  await host.evaluate(() => {
+    const device = (window as Window & {fixtureDevice?:Device}).fixtureDevice!
+    const open = navigator.mediaDevices.getUserMedia
+    navigator.mediaDevices.getUserMedia = async options => {
+      device.requests++
+      device.audio ||= !!options?.audio
+      const stream = await open(options)
+      device.tracks.push(...stream.getVideoTracks())
+      return stream
+    }
+  })
+}
+
+function lensSettings(host: Page) {
+  return host.evaluate(() => {
+    const {tracks} = (window as Window & {fixtureDevice?:Device}).fixtureDevice!
+    const {zoom, torch, exposureCompensation} = tracks.at(-1)!.getSettings() as MediaTrackSettings & {exposureCompensation?:number}
+    return {zoom, torch, exposureCompensation}
+  })
+}
+
+function previewTime(guest: Page) {
+  return guest.getByLabel('Live camera preview', {exact:true})
+    .evaluate((video: HTMLVideoElement) => video.readyState >= 2 ? video.currentTime : 0)
+}
+
 // Inspect the selected transport on each end. Gathering an unused relay
 // candidate would not prove that the session actually went through TURN.
 // Only aggregate counts cross the browser boundary.
@@ -228,6 +260,62 @@ async function startTimer(host: Page, guest: Page) {
     await expect(page.getByTestId('countdown')).toBeVisible()
     await expect(button(page, 'Cancel timer')).toBeVisible()
   }
+}
+
+async function expandController(host: Page, guest: Page, stage: (name:string) => void) {
+  stage('opening the controller when native full screen is denied')
+  await guest.evaluate(() => {
+    Element.prototype.requestFullscreen = async () => {throw new DOMException('Test denial', 'NotAllowedError')}
+  })
+  const expanded = guest.locator('.rc-expanded')
+  const enter = button(guest, 'Enter full screen')
+  await enter.tap()
+  await expect(expanded).toBeVisible()
+  await expect(expanded).toHaveRole('dialog')
+  expect(await guest.evaluate(() => !!document.fullscreenElement)).toBe(false)
+  await expect(host.locator('.rc-expanded')).toHaveCount(0)
+  stage('leaving full screen with Escape and reopening it')
+  await guest.keyboard.press('Escape')
+  await expect(expanded).toHaveCount(0)
+  await expect(enter).toBeFocused()
+  await enter.tap()
+  await expect(expanded).toBeVisible()
+  await expect(host.locator('.rc-expanded')).toHaveCount(0)
+  expect(await state(guest)).toMatchObject({requests:0, overflow:0})
+
+  // Read back actual track settings on the opposite page after every tap.
+  const control = (name:string) => expanded.getByRole('button', {name, exact:true})
+  stage('blocking shutter and light during a brief network interruption')
+  const restore = await guest.evaluateHandle(() => {
+    const peer = (window as Window & {fixtureDevice?:Device}).fixtureDevice!.peers.at(-1)!
+    // The channel stays open. An accidental send would reach the other page.
+    Object.defineProperty(peer, 'iceConnectionState', {configurable:true, value:'disconnected'})
+    peer.dispatchEvent(new Event('iceconnectionstatechange'))
+    return () => {
+      Reflect.deleteProperty(peer, 'iceConnectionState')
+      peer.dispatchEvent(new Event('iceconnectionstatechange'))
+    }
+  })
+  await control('Take photo').tap()
+  await expect(expanded.getByRole('alert')).toContainText('Wait for the connection to recover')
+  await control('Torch').tap()
+  await restore.evaluate(reconnect => reconnect())
+  stage('zooming and lighting the remote lens in full screen')
+  expect(await lensSettings(host)).toEqual({zoom:1, torch:false, exposureCompensation:0})
+  await control('Zoom to 2×').tap()
+  await expect.poll(() => lensSettings(host)).toMatchObject({zoom:2, torch:false})
+  await expect(photos(host)).toHaveCount(0)
+  await control('Torch').tap()
+  await expect.poll(() => lensSettings(host)).toMatchObject({zoom:2, torch:true})
+  await expect(control('Torch')).toHaveAttribute('aria-pressed', 'true')
+  stage('adjusting and resetting exposure without losing zoom or torch')
+  await control('Exposure').tap()
+  const exposure = expanded.getByRole('slider', {name:'Exposure compensation', exact:true})
+  await exposure.press('ArrowRight')
+  await expect.poll(() => lensSettings(host)).toEqual({zoom:2, torch:true, exposureCompensation:0.5})
+  await control('Reset exposure').tap()
+  await expect.poll(() => lensSettings(host)).toEqual({zoom:2, torch:true, exposureCompensation:0})
+  if (await exposure.isVisible()) await control('Exposure').tap()
 }
 
 async function loseController(host: Page, guest: Page, stage: (name:string) => void) {
@@ -412,12 +500,14 @@ async function exerciseTools(host: Page, guest: Page, stage: (name:string) => vo
   await expect(photos(host)).toHaveCount(3)
 }
 
-for (const scenario of ['decline', 'qr', 'link', 'tools', 'silent'] as const) {
-  if (relay && scenario === 'silent') continue
+for (const scenario of ['decline', 'qr', 'link', 'tools', 'silent', 'fullscreen'] as const) {
+  const fullscreen = scenario === 'fullscreen'
+  if (relay && (scenario === 'silent' || fullscreen)) continue
   const byLink = scenario === 'link'
   const approve = scenario !== 'decline'
   const hasAlbum = approve && scenario !== 'silent'
-  const title = scenario === 'silent' ? 'Silent controller loss during a remote timer prevents capture and closes the camera within 12 seconds'
+  const title = fullscreen ? 'Full screen controller fallback, Escape, zoom, torch, exposure, capture and disconnect'
+    : scenario === 'silent' ? 'Silent controller loss during a remote timer prevents capture and closes the camera within 12 seconds'
     : scenario === 'tools' ? 'Timer, reviewed burst command, consented original transfer, shared drawing and local director'
     : byLink ? 'Invite by link, switch apps before approval, then open camera, use live controls and disconnect'
     : approve ? 'QR handshake, live mobile preview, zoom, lens switch, photo, video and teardown'
@@ -438,6 +528,7 @@ for (const scenario of ['decline', 'qr', 'link', 'tools', 'silent'] as const) {
       const inject = (!relay || process.env.FOCAL_TEST_RECOVERY === '1') && (byLink || scenario === 'qr')
       if (inject) await interruptInvitation(host,byLink)
       await host.goto('/remote')
+      if (fullscreen) await installLensLab(host)
       await button(host, byLink ? 'Invite by link' : 'Start camera').click()
       const invite = byLink ? checkedInvite(await copy(host, 'Copy link')) : await scan(host)
       if (inject) {
@@ -498,13 +589,18 @@ for (const scenario of ['decline', 'qr', 'link', 'tools', 'silent'] as const) {
         stage = 'declining control'
         await button(host, 'Decline').click()
       } else {
+        if (fullscreen) {
+          await expect(host.locator('.rc-approve')).toContainText(/torch/i)
+          expect((await lensSettings(host)).torch).toBe(false)
+        }
         await input.fill(code)
         await expect(button(host, 'Allow control')).toBeEnabled()
         if (byLink) expect(await state(host)).toMatchObject({requests:0, live:0, sending:false})
         stage = 'opening the approved live preview'
         await button(host, 'Allow control').click()
         stage = 'decoding the first approved video frames'
-        await expect.poll(() => previewColor(guest), {timeout:10_000}).toBe('red')
+        if (fullscreen) await expect.poll(() => previewTime(guest), {timeout:10_000}).toBeGreaterThan(0)
+        else await expect.poll(() => previewColor(guest), {timeout:10_000}).toBe('red')
         stage = 'checking the approved camera track'
         expect(await state(host)).toMatchObject({requests:1, audio:false, live:1, sending:true})
         if (relay) {
@@ -527,6 +623,8 @@ for (const scenario of ['decline', 'qr', 'link', 'tools', 'silent'] as const) {
         await loseController(host, guest, name => {stage = name})
       } else if (scenario === 'tools') {
         await exerciseTools(host, guest, name => {stage = name})
+      } else if (fullscreen) {
+        await expandController(host, guest, name => {stage = name})
       } else if (approve) {
         await button(guest, 'Composition grid').tap()
         const grid = await guest.locator('.rc-grid').boundingBox()
@@ -549,21 +647,38 @@ for (const scenario of ['decline', 'qr', 'link', 'tools', 'silent'] as const) {
           await expect(guest.getByTestId('connection-path')).toHaveText('Unknown',{timeout:7000})
           await expect(summary).toContainText('Unavailable')
         }
+      }
+      if (fullscreen || scenario === 'qr' || byLink) {
+        const surface = fullscreen ? guest.locator('.rc-expanded') : guest
+        const control = (name:string) => surface.getByRole('button', {name, exact:true})
         stage = 'still capture'
-        await button(guest, 'Take photo').tap()
+        await control('Take photo').tap()
         const photo = await save(host, 'Save photo')
         expect(photo.readUInt16BE()).toBe(0xffd8)
         stage = 'video capture'
-        await button(guest, 'Start recording').tap()
-        await expect(button(guest, 'Stop recording')).toBeVisible()
-        const first = (await state(host)).frames
-        await expect.poll(async () => (await state(host)).frames).toBeGreaterThan(first + 15)
-        await button(guest, 'Stop recording').tap()
+        await control('Start recording').tap()
+        await expect(control('Stop recording')).toBeVisible()
+        if (fullscreen) {
+          const start = await previewTime(guest)
+          await expect.poll(() => previewTime(guest)).toBeGreaterThan(start + 1)
+        } else {
+          const first = (await state(host)).frames
+          await expect.poll(async () => (await state(host)).frames).toBeGreaterThan(first + 15)
+        }
+        await control('Stop recording').tap()
         const clip = await save(host, 'Save video')
         const webm = clip.readUInt32BE() === 0x1a45dfa3
         const mp4 = clip.toString('ascii', 4, 8) === 'ftyp'
         expect(webm || mp4).toBe(true)
-        await button(guest, 'End session').tap()
+        stage = 'ending the session from the controller'
+        await control('End session').tap()
+        if (fullscreen) {
+          await expect(guest.locator('.rc-expanded')).toHaveCount(0)
+          await expect(guest.locator('html.rc-immersive')).toHaveCount(0)
+          await expect(ended(host)).toBeVisible()
+          expect((await lensSettings(host)).torch).toBe(false)
+          await expect(host.getByRole('link', {name:'Save video', exact:true})).toBeVisible()
+        }
       }
       stage = 'teardown and album'
       if (hasAlbum) {

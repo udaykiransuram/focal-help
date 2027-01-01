@@ -1,7 +1,7 @@
 import {useEffect, useLayoutEffect, useRef, useState, type RefObject} from 'react'
 import {
-  Activity, ArrowLeft, ArrowRight, Camera as CameraIcon, Check, ChevronDown, CircleStop, Download,
-  Copy, FlipHorizontal2, Globe2, Grid3X3, Link2, LockKeyhole, MicOff, QrCode, Send, Smartphone, Trash2, Video, X,
+  Activity, ArrowLeft, ArrowRight, Camera as CameraIcon, Check, ChevronDown, Download,
+  Copy, Maximize, Minimize, Globe2, Grid3X3, Link2, LockKeyhole, MicOff, QrCode, Send, Smartphone, Trash2, X,
   Signal, SignalLow, SignalMedium, SignalZero,
 } from 'lucide-react'
 import {readPairLink} from './pairlink.ts'
@@ -11,6 +11,9 @@ import PairCode from './PairCode.tsx'
 import './remote.css'
 import {OfferOriginal,Studio,TransferPanel,type Tool,type Target} from './Studio.tsx'
 import Ink from './Ink.tsx'
+import {Controls,LiveBadge} from './Viewfinder.tsx'
+import ViewfinderGestures from './ViewfinderGestures.tsx'
+import {useViewfinder} from './useViewfinder.ts'
 
 type Session=ReturnType<typeof useSession>
 type AlbumGuard=RefObject<((next:string)=>void)|null>
@@ -73,32 +76,6 @@ function ConnectionDetails({connection}:{connection:Session['connection']}) {
   </details>
 }
 
-function Controls({session:s}:{session:Session}) {
-  const i=s.info!
-  const [zoom,setZoom]=useState(i.zoom)
-  useEffect(()=>setZoom(i.zoom),[i])
-  return <div className="rc-controls">
-    {i.maxZoom>i.minZoom && <label className="rc-zoom"><span>{+zoom.toFixed(2)}×</span>
-      <input type="range" aria-label="Zoom" disabled={s.running} value={zoom} min={i.minZoom} max={i.maxZoom} step={i.zoomStep}
-        onChange={e=>{setZoom(e.target.valueAsNumber);void s.command({zoom:e.target.valueAsNumber})}}/>
-    </label>}
-    <div className="rc-buttons">
-      <button disabled={!i.canFlip||i.recording||s.running} onClick={()=>s.command('flip')} aria-label="Flip camera">
-        <FlipHorizontal2/>{i.canFlip?'Flip':'One lens'}
-      </button>
-      <button className="rc-take" aria-label="Take photo" disabled={s.full||i.recording||s.running} onClick={()=>s.command('photo')}>
-        <span><CameraIcon/></span>Photo
-      </button>
-      <button aria-label={i.recording?'Stop recording':'Start recording'}
-        disabled={!i.canRecord||s.running||(!i.recording&&s.full)} onClick={()=>s.command(i.recording?'stop':'record')}>
-        {i.recording?<CircleStop color="var(--accent)"/>:<Video/>}{i.recording?'Stop':i.canRecord?'Video':'No video'}
-      </button>
-    </div>
-    {i.recording && <p className="rc-note">Silent video · 60 seconds or 32 MB. Tap Stop to keep the clip.</p>}
-    {s.full && <p role="alert">Save and remove a capture on the camera phone to make room.</p>}
-  </div>
-}
-
 function Album({session:s}:{session:Session}) {
   if(!s.album.length) return null
   return <section className="rc-album" aria-label="Captures">
@@ -130,7 +107,7 @@ function Approve({session:s}:{session:Session}) {
       disabled={s.approving} value={value} onChange={e=>setValue(e.target.value.replace(/\D/g,'').slice(0,6))}/>
     {value.length===6 && !valid && <p role="alert">That code doesn’t match.</p>}
     <p className="rc-note">{s.byLink && <strong>Allow control opens your camera and starts sharing. </strong>}
-      The controller can see video, take timed photos, record silent clips, switch lenses and zoom. You choose which original photos to send. Anyone watching can record the screen.</p>
+      The controller can see video, take timed photos, record silent clips, switch lenses, turn on the torch, and adjust zoom, exposure and focus where supported. You choose which original photos to send. Anyone watching can record the screen.</p>
     <button type="button" className="rc-main" disabled={!valid||s.approving} onClick={()=>s.approve(value)}><Check/>Allow control</button>
     {s.approving && <p role="status">{s.byLink?'Opening your camera… Allow camera access if prompted.':'Starting live preview…'}</p>}
     <button className="rc-text" type="button" onClick={()=>s.end('Request declined.')}>Decline</button>
@@ -193,6 +170,9 @@ function RemoteSession({link,join,ask,protectAlbum}:{link:Invite|null;join:(link
   const [target,mark]=useState<Target>()
   const active=phase!=='idle' && phase!=='ended'
   const live=phase==='live'
+  const incoming=s.delivery?.phase==='requested' || s.delivery?.phase==='offered'
+  const view=useViewfinder(live && !!s.info && !incoming)
+  const {expanded,exit}=view
   const videoOn=(host && active && (!s.byLink || !!s.info)) || live
   const title=phase==='ended'?'Session ended':host?'Camera remote':'Remote control'
   const interrupted=live && s.connection?.quality==='Interrupted'
@@ -217,6 +197,7 @@ function RemoteSession({link,join,ask,protectAlbum}:{link:Invite|null;join:(link
     const leave=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue=true}
     // In-app links and Back can change the fragment without beforeunload.
     protectAlbum.current=next=>{
+      if(expanded) {exit();return}
       destination.current=next
       leaveDialog.current?.showModal()
     }
@@ -225,7 +206,7 @@ function RemoteSession({link,join,ask,protectAlbum}:{link:Invite|null;join:(link
       protectAlbum.current=null
       window.removeEventListener('beforeunload',leave)
     }
-  },[s.album.length,live,protectAlbum])
+  },[s.album.length,live,protectAlbum,expanded,exit])
   return <section className={'rc '+(live?'rc-live':'')} aria-labelledby="remote-title">
     <div className="rc-head">
       <a href="#"><ArrowLeft/>Help Center</a>
@@ -233,14 +214,30 @@ function RemoteSession({link,join,ask,protectAlbum}:{link:Invite|null;join:(link
     </div>
     <h1 id="remote-title">{title}</h1>
     <div className="rc-body">
-      <div className={'rc-screen '+(videoOn?'is-on':'')} hidden={phase==='ended'}>
+      <div ref={view.screen} className={'rc-screen '+(videoOn?'is-on':'')+(expanded?' rc-expanded':'')}
+        role={expanded?'dialog':undefined} aria-modal={expanded||undefined}
+        aria-label={expanded?'Full screen camera':undefined} hidden={phase==='ended'}>
         <video aria-label={host?'Local camera preview':'Live camera preview'} ref={s.video} playsInline autoPlay muted/>
         {!videoOn && <div className="rc-still" aria-hidden="true"/>}
         <div className="rc-overlay">
-          <span className="rc-badge"><i className={s.info?.recording?'recording':live&&!interrupted?'online':''}/>{status}</span>
-          {live ? <button aria-label="Composition grid" aria-pressed={grid} onClick={()=>setGrid(v=>!v)}><Grid3X3/></button> : <MicOff/>}
+          <LiveBadge session={s} status={status} live={live&&!interrupted}/>
+          {live ? <>
+            {expanded && <button className="rc-fit" title={view.fill?'Show full frame':'Fill preview without cropping photos'}
+              aria-label={view.fill?'Show full frame':'Fill preview'} onClick={()=>view.setFill(!view.fill)}>
+              {view.fill?'Fit':'Fill'}
+            </button>}
+            <button aria-label="Composition grid" title="Composition grid" aria-pressed={grid} onClick={()=>setGrid(v=>!v)}><Grid3X3/></button>
+            {s.info && <button className="rc-expand" ref={view.toggle} aria-label={expanded?'Exit full screen':'Enter full screen'}
+              title={expanded?'Exit full screen':'Full screen'} disabled={incoming}
+              onClick={()=>{select(null);if(expanded) exit();else view.enter()}}>
+              {expanded?<Minimize/>:<><Maximize/><span>Full screen</span></>}
+            </button>}
+            {expanded && <button className="rc-leave-live" aria-label="End session" onClick={()=>s.end()}>End</button>}
+          </> : <MicOff/>}
         </div>
         {(grid || target) && live && <CompositionGrid video={s.video} grid={grid} target={target}/>}
+        {live && s.info && <ViewfinderGestures session={s} expanded={expanded}
+          disabled={tool==='Draw' || interrupted || (expanded&&tool==='Timer')}/>}
         {live && s.info && s.studio && <Ink video={s.video} active={tool==='Draw'} done={()=>select(null)}
           lens={s.info.lens} send={s.sendInk} subscribe={s.subscribe}/>}
         {s.countdown && <div className="rc-countdown" data-testid="countdown" role="status">
@@ -248,6 +245,7 @@ function RemoteSession({link,join,ask,protectAlbum}:{link:Invite|null;join:(link
           <button onClick={s.cancel} aria-label="Cancel timer"><X size={18}/>Cancel timer</button>
         </div>}
         {!videoOn && <div className="rc-marks"><div/><div/><div/><div/></div>}
+        {expanded && s.info && <Controls key={s.info.lens} session={s} expanded fill={view.fill} tool={tool} select={select}/>}
         {s.playBlocked && <button className="rc-main rc-play" onClick={s.play}>Play preview</button>}
       </div>
       <div className="rc-rail">
@@ -277,8 +275,8 @@ function RemoteSession({link,join,ask,protectAlbum}:{link:Invite|null;join:(link
           <h2>{host?'Camera connected':'Camera controls'}</h2>
           <ConnectionDetails connection={s.connection}/>
           {s.connection?.usageWarning && <p role="alert">Near the 400 MB relay limit. Stop recording now to keep your clip.</p>}
-          <Controls session={s}/>
-          {s.studio && <Studio session={s} tool={tool} select={select} ask={ask} mark={mark}/>}
+          {!expanded && <Controls key={s.info.lens} session={s} tool={tool} select={select}/>}
+          {!expanded && s.studio && <Studio session={s} tool={tool} select={select} ask={ask} mark={mark}/>}
           <TransferPanel session={s}/>
         </>}
         {phase==='ended' && <>

@@ -7,6 +7,7 @@ import {readFile, mkdir} from 'node:fs/promises'
 import {preview} from 'vite'
 import jsQR from 'jsqr'
 import {installCamera} from './virtual-camera.mjs'
+import {exerciseViewfinder} from './viewfinder.mjs'
 import {installDirectorWallet, walletRoles} from './director-wallet.ts'
 import {interruptInvitation, verifyRecovery} from './invitation-fault.ts'
 import {strict as assert} from 'node:assert'
@@ -107,6 +108,13 @@ async function phone(name,camera) {
     page.on('pageerror',err=>{
       console.log(name,err.message.includes('RTCDataChannel')?'data channel error':'page error')
     })
+    // Expected network noise from deliberately blocked analytics is not a UI error.
+    const runtimeErrors=[]
+    page.on('console',entry=>{
+      if(['warning','error'].includes(entry.type()) &&
+        /React error|Encountered two children|Uncaught |Each child in a list|Maximum update depth|ResizeObserver loop/i.test(entry.text()))
+        runtimeErrors.push(entry.type())
+    })
     const reportSignals=observeSignals(page,camera?'camera':'controller')
     await page.route('**/*',route=>{
       const req=route.request(), url=new URL(req.url())
@@ -126,7 +134,7 @@ async function phone(name,camera) {
     // Install both in one init script, before any application code runs.
     await page.addInitScript('('+installCamera.toString()+')('+JSON.stringify(camera?image:'')+',"'+(camera?'camera':'controller')+'");('+probe.toString()+')('+relay+')')
     console.log(name,ios?'WebKit':'Chrome',browser.version(),camera?'camera':'controller',page.viewportSize())
-    return {browser,page,reportSignals}
+    return {browser,page,reportSignals,runtimeErrors}
   } catch(e) {await browser.close();throw e}
 }
 
@@ -189,9 +197,10 @@ async function scan(qr) {
   return jsQR(rgba,bits.width,bits.width)?.data
 }
 
-async function snapshot(p,name) {
+async function snapshot(p,name,fullPage=true) {
   if(!dir) return
   assert(await p.locator('.rc-live').count() && !await p.locator('.pair-code,.rc-code,.rc-approve').count())
+  if(!fullPage) return p.screenshot({path:dir+'/'+name+'.png',scale:'css'})
   const y=await p.evaluate(()=>scrollY)
   await p.evaluate(()=>scrollTo(0,0))
   await p.screenshot({path:dir+'/'+name+'.png',scale:'css',fullPage:true})
@@ -270,12 +279,15 @@ async function session(camera,controller,byLink) {
     assert.equal((await state(initiator)).ends,1)
     assert.equal((await state(recipient)).ends,0)
     assert.equal((await state(g)).requests,0)
-    for(const device of [host,guest]) device.reportSignals(false)
+    for(const device of [host,guest]) {
+      assert.equal(device.runtimeErrors.length,0,'Browser console reported a runtime issue')
+      device.reportSignals(false)
+    }
     console.log('Disconnect verified: 1 notification, 0 echoes, 0 open peers, 0 live tracks, 0 page errors')
     console.log('PASS',camera,'to',controller,relay?'TURN':'local')
   }catch(error){
     // Keep private URLs and transient codes out of all diagnostics.
-    console.log('FAIL during',stage,error.name,'location',error.stack?.match(/mobile-pair\.mjs:(\d+)/)?.[1])
+    console.log('FAIL during',stage,error.name,'location',error.stack?.match(/(?:mobile-pair|viewfinder)\.mjs:\d+/)?.[0])
     for (const phone of [host,guest]) {
       phone?.reportSignals(true)
       if(phone)console.log(await state(phone.page).catch(()=>({closed:true})))
@@ -292,6 +304,7 @@ async function download(page,type) {
 }
 
 async function exercise(h,g,controller,step) {
+  await exerciseViewfinder(h,g,controller,step,snapshot)
   step('cancelling a countdown from the camera')
   await tap(g,'Timer')
   await tap(g,'Start 3s timer')
@@ -384,11 +397,22 @@ async function exercise(h,g,controller,step) {
     console.log('Verified SDK, prompt privacy, guide citation and live preview on return')
   }
   if(await button(g,'Close tool').isVisible()) await tap(g,'Close tool')
-  step('silent video and playback')
+  step('recording in full screen, checking the clock and playing back a silent clip')
+  await tap(g,'Enter full screen')
+  const badge=g.locator('.rc-expanded .rc-badge')
   await tap(g,'Start recording')
   await expect(button(g,'Stop recording')).toBeVisible()
-  await g.waitForTimeout(2200)
+  const size=g.viewportSize()
+  await g.setViewportSize({width:320,height:568})
+  await expect(badge).toContainText(/Recording\s*0:0[2-9]/)
+  await expect(g.locator('.rc-expanded .rc-take')).toBeDisabled()
+  await expect(g.locator('.rc-expanded .rc-leave-live')).toBeInViewport({ratio:1})
+  await snapshot(g,controller+' viewfinder recording',false)
   await tap(g,'Stop recording')
+  await expect(badge).not.toContainText('Recording')
+  await g.setViewportSize(size)
+  await tap(g,'Exit full screen')
+  await expect(g.locator('.rc-expanded')).toHaveCount(0)
   await expect(files(h,'video')).toHaveCount(1,{timeout:15000})
   const movie=await download(h,'video')
   const format=movie.readUInt32BE()===0x1a45dfa3?'WebM':movie.toString('ascii',4,8)==='ftyp'?'MP4':null

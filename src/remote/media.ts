@@ -1,3 +1,5 @@
+import {constraints, lensControls, matches, type Adjustment, type LensCapabilities, type LensControls} from './adjustments.ts'
+
 export type Shot = {
   url: string
   type: 'photo' | 'video'
@@ -7,13 +9,9 @@ export type Shot = {
   source?: 'native' | 'preview'
 }
 export type Lens = 'user' | 'environment'
-export type CameraInfo = {
+export type CameraInfo = LensControls & {
   lens: Lens
   canFlip: boolean
-  zoom: number
-  minZoom: number
-  maxZoom: number
-  zoomStep: number
   canRecord: boolean
   recording: boolean
 }
@@ -54,28 +52,9 @@ function cameraError(error: unknown) {
   }
 }
 
-// Some browsers implement the Media Capture Image zoom extensions ahead of lib.dom.
-type ZoomRange = {min: number; max: number; step?: number}
-type ZoomSetting = MediaTrackConstraintSet & {zoom: number}
-
-function inspect(track: MediaStreamTrack, lens: Lens, multiple: boolean): CameraInfo {
-  const settings = track.getSettings()
-  const capabilities: MediaTrackCapabilities & {zoom?: ZoomRange} = track.getCapabilities?.() ?? {}
-  const range = capabilities.zoom
-  const zoomable = range && Number.isFinite(range.min) && Number.isFinite(range.max)
-    && range.min > 0 && range.max > range.min && typeof track.applyConstraints === 'function'
-  const minZoom = zoomable ? range.min : 1
-  const maxZoom = zoomable ? range.max : 1
-  return {
-    lens: settings.facingMode === 'user' || settings.facingMode === 'environment' ? settings.facingMode : lens,
-    canFlip: (multiple && !!settings.facingMode) ||
-      !!(capabilities?.facingMode?.includes('user') && capabilities.facingMode.includes('environment')),
-    minZoom, maxZoom,
-    zoomStep: zoomable && range.step && range.step > 0 && Number.isFinite(range.step) ? range.step : 0.1,
-    zoom: Math.min(maxZoom, Math.max(minZoom, Number.isFinite(settings.zoom) ? settings.zoom! : 1)),
-    canRecord: !!recordingFormat(),
-    recording: false,
-  }
+function capabilities(track: MediaStreamTrack): LensCapabilities {
+  if (typeof track.applyConstraints !== 'function') return {}
+  try { return track.getCapabilities?.() ?? {} } catch { return {} }
 }
 
 /** One owner, one local stream. The caller owns object URLs after a successful shot callback. */
@@ -84,6 +63,8 @@ export class Camera {
   private callbacks: Callbacks
   private stream?: MediaStream
   private info?: CameraInfo
+  private caps: LensCapabilities = {}
+  private cancelAdjustment?: () => void
   private recorder?: MediaRecorder
   private timer?: ReturnType<typeof setTimeout>
   private cancelStill?: () => void
@@ -124,13 +105,22 @@ export class Camera {
 
   private detach() {
     if (!this.stream) return
+    this.cancelAdjustment?.()
     for (const track of this.stream.getTracks()) {
       track.removeEventListener('ended', this.lost)
+      // Never delay track shutdown waiting for a light setting or its driver.
+      if (track.readyState === 'live' && this.info?.torch !== undefined && (this.info.torch || this.cancelAdjustment)) {
+        try {
+          const off: MediaTrackConstraintSet & {torch:boolean} = {torch:false}
+          void track.applyConstraints({advanced:[off]}).catch(() => {})
+        } catch { /* Stopping the track releases the camera. */ }
+      }
       track.stop()
     }
     if (this.video.srcObject === this.stream) this.video.srcObject = null
     this.stream = undefined
     this.info = undefined
+    this.caps = {}
   }
 
   private async open(lens: Lens, selection: MediaTrackConstraints) {
@@ -160,7 +150,17 @@ export class Camera {
       devices.enumerateDevices?.().catch(() => []),
     ])
     if (!this.visible()) return false
-    this.info = inspect(track, lens, (cameras?.filter(d => d.kind === 'videoinput').length ?? 0) > 1)
+    this.caps = capabilities(track)
+    const settings = track.getSettings()
+    const multiple = (cameras?.filter(d => d.kind === 'videoinput').length ?? 0) > 1
+    this.info = {
+      ...lensControls(this.caps,settings),
+      lens: settings.facingMode === 'user' || settings.facingMode === 'environment' ? settings.facingMode : lens,
+      canFlip: (multiple && !!settings.facingMode) ||
+        !!(this.caps.facingMode?.includes('user') && this.caps.facingMode.includes('environment')),
+      canRecord: !!recordingFormat(),
+      recording: false,
+    }
     await this.callbacks.track(track)
     if (!this.visible()) return false
     this.update({})
@@ -207,31 +207,50 @@ export class Camera {
     }
   }
 
-  async zoom(value: number) {
-    if (this.closed || this.busy || !Number.isFinite(value) || !this.info || !this.stream) return false
-    const {minZoom, maxZoom, zoomStep} = this.info
-    if (minZoom === maxZoom) return false
-    const rounded = minZoom + Math.round((value - minZoom) / zoomStep) * zoomStep
-    const zoom = Math.min(maxZoom, Math.max(minZoom, rounded))
-    const track = this.stream.getVideoTracks()[0]
+  zoom(value: number) { return this.adjust({zoom:value}) }
+  exposure(value: number) { return this.adjust({exposure:value}) }
+  torch(on: boolean) { return this.adjust({torch:on}) }
+  focus(x: number, y: number) { return this.adjust({focus:{x,y}}) }
+
+  private async adjust(change: Adjustment) {
+    if (!this.visible() || this.busy || !this.info || !this.stream) return false
+    const [track] = this.stream.getVideoTracks()
+    if (track?.readyState !== 'live') return false
+    const name = 'zoom' in change ? 'zoom' : 'exposure' in change ? 'exposure' : 'torch' in change ? 'the light' : 'focus'
+    const error = 'This camera couldn’t adjust ' + name + '.'
+    let timeout: ReturnType<typeof setTimeout> | undefined
     this.busy = true
     try {
-      const setting: ZoomSetting = {zoom}
-      await track.applyConstraints({advanced: [setting]})
-      if (this.closed) return false
-      const actual = track.getSettings().zoom
-      if (actual === undefined || !Number.isFinite(actual) || actual < minZoom || actual > maxZoom) {
-        this.update({})
-        return this.fail('This camera couldn’t adjust zoom.')
+      const request = constraints(this.info,track.getSettings(),change)
+      if (!request) return false
+      const cancelled = new Promise<false>(resolve => {
+        this.cancelAdjustment = () => resolve(false)
+        // A late hardware command cannot be revoked. Release the track if
+        // the driver stalls rather than accept more commands on that lens.
+        timeout = setTimeout(this.lost,4500)
+      })
+      const applied = await Promise.race([cancelled,
+        track.applyConstraints({advanced:[request]}).then(() => true, () => false)])
+      if (!this.visible() || track.readyState !== 'live') return false
+      const actual = track.getSettings()
+      if ((request.torch === false && actual.torch === true) ||
+          ((request.torch || this.info.torch) && typeof actual.torch !== 'boolean')) {
+        this.lost()
+        return false
       }
-      this.update({zoom: actual})
-      // Browsers may silently skip an unsupported advanced constraint.
-      if (Math.abs(actual - zoom) > Math.min(zoomStep / 2, 1e-5 * zoom)) return this.fail('This camera couldn’t adjust zoom.')
-      return true
-    } catch {
+      const verified = applied && matches(request,actual,this.info)
+      // Read back actual values even if just one constraint was ignored.
+      const {lens,canFlip,canRecord,recording} = this.info
+      this.info = {lens,canFlip,canRecord,recording,...lensControls(this.caps,actual)}
       this.update({})
-      return this.fail('This camera couldn’t adjust zoom.')
+      return verified || this.fail(error)
+    } catch {
+      if ('torch' in change || this.info?.torch) this.lost()
+      else this.update({})
+      return this.fail(error)
     } finally {
+      clearTimeout(timeout)
+      this.cancelAdjustment = undefined
       this.busy = false
     }
   }
